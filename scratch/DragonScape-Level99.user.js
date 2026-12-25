@@ -1,13 +1,13 @@
 // ==UserScript==
 // @name         DragonScape local level 99
 // @namespace    https://github.com/madisparn/dragonscape-gameplay
-// @version      1.6.1
+// @version      1.7.0
 // @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
-// @description  Preview level 99 in the game tab. Raise gold to 10 million or skills to level 99 in the local browser save after confirmation.
+// @description  Choose local action speed and preview level 99. Raise gold to 10 million or skills to level 99 in the local browser save after confirmation.
 // @match        https://dragonscapeidle.com/*
 // @run-at       document-start
-// @inject-into  content
+// @inject-into  page
 // @noframes
 // @grant        none
 // ==/UserScript==
@@ -185,6 +185,77 @@
     dialog.showModal();
   }
 
+  // Build 2.165.2 dispatches skill and combat frames with this exact callback.
+  // Keep the offset continuous when returning to 1x, even mid-action.
+  function mountTicks(style) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.id = 'ds-ticks';
+    button.style.cssText = style + ';bottom:auto;top:36%;background:#26433f;color:#c0f7df';
+    button.title = 'Local action speed · 1× / 2× / 4×';
+    let speed=1, offset=0, last=0, active=false, installed=false;
+    const source=Function.prototype.toString;
+    const frameSource='()=>{dv.delete(n)&&e(performance.now())}';
+    function label() {
+      button.textContent='Speed '+speed+'×'+(speed===1 ? '' : active ? ' · active' : ' · waiting');
+    }
+    function advance(now) {
+      const elapsed=now-last;
+      if (!document.hidden && elapsed>0 && elapsed<=250) offset+=elapsed*(speed-1);
+      last=now;
+    }
+    function frame(callback) {
+      const now=performance.now();
+      advance(now);
+      if (speed>1 && !active) { active=true; label(); }
+      if (!offset) return callback();
+      // The scheduler reads now() exactly once. Restore it before the game
+      // processes the frame, including any nested saves or rendering.
+      const prior=Object.getOwnPropertyDescriptor(performance,'now');
+      function restore() {
+        if (prior) Object.defineProperty(performance,'now',prior);
+        else delete performance.now;
+      }
+      function stamp() { restore(); return now+offset; }
+      try {
+        Object.defineProperty(performance,'now',{configurable:true,value:stamp});
+      } catch {
+        speed=1;
+        button.textContent='Speed unavailable';
+        return callback();
+      }
+      try { return callback(); }
+      finally { if (performance.now===stamp) restore(); }
+    }
+    function install() {
+      const original=window.setTimeout;
+      function schedule(callback,delay,...args) {
+        if (typeof callback==='function' && typeof delay==='number' && delay>=1 && delay<=100 &&
+            source.call(callback)===frameSource) {
+          const wait=Math.max(1,Math.ceil(delay/speed));
+          return original.call(window,()=>frame(callback),wait);
+        }
+        return Reflect.apply(original,window,arguments);
+      }
+      window.setTimeout=schedule;
+      installed=window.setTimeout===schedule;
+    }
+    button.onclick=()=>{
+      if (!installed) {
+        try { install(); } catch {}
+        if (!installed) { button.textContent='Speed unavailable'; return; }
+      }
+      advance(performance.now());
+      speed=speed===4 ? 1 : speed*2;
+      if (speed===1) active=false;
+      label();
+    };
+    document.addEventListener('visibilitychange',()=>{last=performance.now();});
+    window.addEventListener('pagehide',()=>{speed=1; active=false; label();});
+    label();
+    document.body.append(button);
+  }
+
   function mount() {
     if (document.getElementById('ds-99')) return;
     const b = document.createElement('button');
@@ -199,8 +270,9 @@
     preview.style.cssText = b.style.cssText + ';bottom:auto;top:36%;transform:translateY(calc(-100% - 6px));background:#235475;color:white';
     preview.onclick = () => showPreview(requestEdit);
     document.body.append(preview);
+    mountTicks(b.style.cssText);
     function show() {
-      b.textContent = message || 'Edit save · v1.6.1';
+      b.textContent = message || 'Edit save · v1.7.0';
       try {
         if (!message && backupFor(read().save.userId) !== null) { b.remove(); return; }
       } catch {}
