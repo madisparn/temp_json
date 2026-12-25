@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DragonScape local level 99
 // @namespace    https://github.com/madisparn/dragonscape-gameplay
-// @version      1.7.5
+// @version      1.7.6
 // @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @description  Choose local action speed and preview level 99. Add 1 billion gold or raise skills to level 99 in the local browser save after confirmation.
@@ -106,6 +106,10 @@
     const {save} = read();
     openingGold = {owner:save.userId,value:save.state.gold};
   } catch {}
+  let localSaveFailing=false;
+  window.addEventListener('app:local-save-status',event=>{
+    localSaveFailing=event.detail?.failing===true;
+  });
   function goldStatus(save) {
     const format = value => Number.isFinite(value) && value>=0
       ? value.toLocaleString('en-US') : 'unavailable';
@@ -163,6 +167,11 @@
         const fmt = n => Math.ceil(n).toLocaleString('en-US');
         add(body,'div','Total level  '+fmt(sum('level'))+' → '+fmt(sum('projected')),'font-size:20px;color:#99dfbf;font-weight:700');
         add(body,'div',fmt(sum('gap'))+' XP needed · '+rows.filter(r=>r.gap>0).length+' skills below 99','color:#ffda8b');
+        if (localSaveFailing)
+          add(body,'p','The game reports a local save failure. Check browser storage before claiming rewards.','color:#ffb6a3');
+        const claims=Object.values(save.state.achievementsClaimed ?? {}).reduce(
+          (sum,n)=>Number.isSafeInteger(n) && n>0 ? sum+n : sum,0);
+        add(body,'div','Saved achievement tiers claimed · '+fmt(claims),'margin-top:10px');
         const gold = save.state.gold;
         add(body,'div',goldStatus(save),'margin:10px 0;color:#ffda8b;font-size:17px');
         add(body,'p','Gold in this browser only. Refresh reads the latest autosave.','color:#ccdade');
@@ -207,13 +216,38 @@
 
   // Build 2.165.2 dispatches skill and combat frames with this exact callback.
   // Keep the offset continuous when returning to 1x, even mid-action.
-  function mountTicks(style) {
+  function mountTicks(style,controls) {
     const button = document.createElement('button');
     button.type = 'button';
     button.id = 'ds-ticks';
     button.style.cssText = style + ';bottom:auto;top:36%;background:#26433f;color:#c0f7df';
     button.title = 'Local action speed · 1× / 10× / 100× / 1000×';
     let speed=1, offset=0, last=0, active=false, installed=false;
+    // Both individual and bulk achievement claims open modal dialogs.
+    // Yield the screen to the game and use normal timing until it closes.
+    const modalSelector='[role="dialog"][aria-modal="true"]';
+    let modal=false;
+    const rate=()=>modal ? 1 : speed;
+    function updateModal() {
+      const open=!!document.querySelector(modalSelector);
+      if (open===modal) return;
+      last=performance.now();
+      modal=open;
+      for (const control of [...controls,button]) control.hidden=open;
+    }
+    const observer=new MutationObserver(records=>{
+      for (const record of records) {
+        if (record.type==='attributes') return updateModal();
+        for (const nodes of [record.addedNodes,record.removedNodes]) {
+          for (const node of nodes) {
+            if (node.nodeType===1 && (node.matches(modalSelector)||node.querySelector(modalSelector)))
+              return updateModal();
+          }
+        }
+      }
+    });
+    observer.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['aria-modal','role']});
+    updateModal();
     const source=Function.prototype.toString;
     const frameSource='()=>{dv.delete(n)&&e(performance.now())}';
     // The delay between enemies runs outside the frame scheduler.
@@ -223,13 +257,13 @@
     }
     function advance(now) {
       const elapsed=now-last;
-      if (!document.hidden && elapsed>0 && elapsed<=250) offset+=elapsed*(speed-1);
+      if (!document.hidden && elapsed>0 && elapsed<=250) offset+=elapsed*(rate()-1);
       last=now;
     }
     function frame(callback) {
       const now=performance.now();
       advance(now);
-      if (speed>1 && !active) { active=true; label(); }
+      if (rate()>1 && !active) { active=true; label(); }
       if (!offset) return callback();
       // The scheduler reads now() exactly once. Restore it before the game
       // processes the frame, including any nested saves or rendering.
@@ -254,12 +288,12 @@
       function schedule(callback,delay,...args) {
         if (typeof callback==='function' && typeof delay==='number' && delay>=1 && delay<=100 &&
             source.call(callback)===frameSource) {
-          const wait=Math.max(1,Math.ceil(delay/speed));
+          const wait=Math.max(1,Math.ceil(delay/rate()));
           return original.call(window,()=>frame(callback),wait);
         }
-        if (speed>1 && delay===1000 && typeof callback==='function' &&
+        if (rate()>1 && delay===1000 && typeof callback==='function' &&
             source.call(callback)===respawnSource) {
-          return original.call(window,callback,delay/speed,...args);
+          return original.call(window,callback,delay/rate(),...args);
         }
         return Reflect.apply(original,window,arguments);
       }
@@ -296,9 +330,9 @@
     preview.style.cssText = b.style.cssText + ';bottom:auto;top:36%;transform:translateY(calc(-100% - 6px));background:#235475;color:white';
     preview.onclick = () => showPreview(requestEdit);
     document.body.append(preview);
-    mountTicks(b.style.cssText);
+    mountTicks(b.style.cssText,[b,preview]);
     function show() {
-      b.textContent = message || 'Edit save · v1.7.5';
+      b.textContent = message || 'Edit save · v1.7.6';
       try {
         if (!message && backupFor(read().save.userId) !== null) { b.remove(); return; }
       } catch {}
