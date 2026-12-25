@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DragonScape local level 99
 // @namespace    https://github.com/madisparn/dragonscape-gameplay
-// @version      1.7.3
+// @version      1.7.4
 // @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @description  Choose local action speed and preview level 99. Raise gold to 10 million or skills to level 99 in the local browser save after confirmation.
@@ -98,6 +98,22 @@
   }
   let message;
   try { message = apply(); } catch (e) { message = 'Level 99: '+e.message; }
+  // Keep only the opening balance and account identity in this tab.
+  let openingGold;
+  try {
+    const {save} = read();
+    openingGold = {owner:save.userId,value:save.state.gold};
+  } catch {}
+  function goldStatus(save) {
+    const format = value => Number.isFinite(value) && value>=0
+      ? value.toLocaleString('en-US') : 'unavailable';
+    const current = save.state.gold;
+    const start = openingGold?.owner===save.userId ? openingGold.value : undefined;
+    const baseline = start===undefined ? 'Gold · ' : 'Gold at startup '+format(start)+' · ';
+    const warning = current===0 && Number.isFinite(start) && start>0
+      ? ' · Local save dropped to zero since startup.' : '';
+    return baseline+'Saved now '+format(current)+warning;
+  }
   // Include the linear steps beyond level 600.
   function projectSkills(xp) {
     const thresholds = [0,0];
@@ -146,8 +162,8 @@
         add(body,'div','Total level  '+fmt(sum('level'))+' → '+fmt(sum('projected')),'font-size:20px;color:#99dfbf;font-weight:700');
         add(body,'div',fmt(sum('gap'))+' XP needed · '+rows.filter(r=>r.gap>0).length+' skills below 99','color:#ffda8b');
         const gold = save.state.gold;
-        const valid = Number.isFinite(gold) && gold >= 0;
-        add(body,'div',valid ? 'Gold  '+gold.toLocaleString('en-US')+' → '+Math.max(gold,goldTarget).toLocaleString('en-US') : 'Gold unavailable','margin:10px 0;color:#ffda8b;font-size:17px');
+        add(body,'div',goldStatus(save),'margin:10px 0;color:#ffda8b;font-size:17px');
+        add(body,'p','Gold in this browser only. Refresh reads the latest autosave.','color:#ccdade');
         if (canRaiseGold(gold)) {
           const cash = add(body,'button','Apply 10M gold only',btn+';width:100%;background:#ffda8b;color:#13262e;font-weight:700');
           cash.type = 'button';
@@ -278,7 +294,7 @@
     document.body.append(preview);
     mountTicks(b.style.cssText);
     function show() {
-      b.textContent = message || 'Edit save · v1.7.3';
+      b.textContent = message || 'Edit save · v1.7.4';
       try {
         if (!message && backupFor(read().save.userId) !== null) { b.remove(); return; }
       } catch {}
