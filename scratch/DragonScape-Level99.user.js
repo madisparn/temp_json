@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DragonScape local level 99
 // @namespace    https://github.com/madisparn/dragonscape-gameplay
-// @version      1.7.1
+// @version      1.7.2
 // @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @description  Choose local action speed and preview level 99. Raise gold to 10 million or skills to level 99 in the local browser save after confirmation.
@@ -196,6 +196,8 @@
     let speed=1, offset=0, last=0, active=false, installed=false;
     const source=Function.prototype.toString;
     const frameSource='()=>{dv.delete(n)&&e(performance.now())}';
+    // The delay between enemies runs outside the frame scheduler.
+    const respawnSource='()=>{u({combatState:fn.FIGHTING})}';
     function label() {
       button.textContent='Speed '+speed+'×'+(speed===1 ? '' : active ? ' · active' : ' · waiting');
     }
@@ -235,6 +237,10 @@
           const wait=Math.max(1,Math.ceil(delay/speed));
           return original.call(window,()=>frame(callback),wait);
         }
+        if (speed>1 && delay===1000 && typeof callback==='function' &&
+            source.call(callback)===respawnSource) {
+          return original.call(window,callback,delay/speed,...args);
+        }
         return Reflect.apply(original,window,arguments);
       }
       window.setTimeout=schedule;
@@ -272,7 +278,7 @@
     document.body.append(preview);
     mountTicks(b.style.cssText);
     function show() {
-      b.textContent = message || 'Edit save · v1.7.1';
+      b.textContent = message || 'Edit save · v1.7.2';
       try {
         if (!message && backupFor(read().save.userId) !== null) { b.remove(); return; }
       } catch {}
