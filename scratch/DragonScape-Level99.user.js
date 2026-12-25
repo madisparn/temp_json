@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         DragonScape local level 99
 // @namespace    https://github.com/madisparn/dragonscape-gameplay
-// @version      1.3.1
+// @version      1.4.0
 // @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
-// @description  Preview level 99 in the game tab. Export current save or skill XP. Raise skills below level 99 in the local browser save once, after confirmation.
+// @description  Preview level 99 in the game tab. Export current save or skill XP. Raise skills below level 99 in the local browser save after confirmation.
 // @match        https://dragonscapeidle.com/*
 // @run-at       document-start
 // @inject-into  content
@@ -66,9 +66,14 @@
     }
     if (!below.length) return 'All skills are already at least 99.';
     if (!confirm('Raise '+below.length+' skills to 99 in this browser save? Higher levels stay unchanged. The game may sync or replace the edit. Your account and leaderboard may be affected.')) return 'Cancelled.';
-    const backup = backupKey(save.userId);
+    // Preserve the first backup even if a cloud sync reverted a previous edit.
+    const original = backupFor(save.userId);
+    const backup = original === null ? backupKey(save.userId)
+      : 'ds-level99-latest-v1:' + encodeURIComponent(save.userId);
+    const previous = localStorage.getItem(backup);
+    if (previous !== null && JSON.parse(previous)?.userId !== save.userId)
+      throw Error('Backup owner mismatch.');
     if (localStorage.getItem(key) !== raw) throw Error('Save changed. No edit made.');
-    if (backupFor(save.userId) !== null) throw Error('An earlier backup exists. No changes made.');
     localStorage.setItem(backup,raw);
     if (localStorage.getItem(backup) !== raw || localStorage.getItem(key) !== raw) {
       throw Error('Backup failed or save changed. No edit made.');
@@ -101,7 +106,7 @@
     });
   }
 
-  function showPreview() {
+  function showPreview(requestEdit) {
     const dialog = document.createElement('dialog');
     dialog.setAttribute('aria-label','Level 99 preview');
     dialog.style.cssText = 'background:#11232c;color:#f5faf9;width:min(94vw,480px);max-width:96vw;max-height:86dvh;overflow:auto;box-sizing:border-box;border:1px solid #769e9a;border-radius:16px;padding:0;margin:auto;font:14px/1.45 system-ui;text-align:left';
@@ -122,12 +127,20 @@
     function render() {
       body.replaceChildren();
       try {
-        const rows = projectSkills(read().xp);
+        const {save,xp,below} = read();
+        const rows = projectSkills(xp);
         const sum = field => rows.reduce((total,row)=>total+row[field],0);
         const fmt = n => Math.ceil(n).toLocaleString('en-US');
         add(body,'div','Total level  '+fmt(sum('level'))+' → '+fmt(sum('projected')),'font-size:20px;color:#99dfbf;font-weight:700');
         add(body,'div',fmt(sum('gap'))+' XP needed · '+rows.filter(r=>r.gap>0).length+' skills below 99','color:#ffda8b');
-        add(body,'p','Local snapshot only. Higher levels stay unchanged. No XP or unlocks are applied.','margin:8px 0;color:#ccdade');
+        add(body,'p','Apply raises lower skills to 99 in your local save. Higher levels stay unchanged. Cloud sync may replace or upload the edit.','margin:8px 0;color:#ccdade');
+        if (below.length) {
+          const applyButton = add(body,'button','Apply to game',btn+';width:100%;background:#ffda8b;color:#13262e;font-weight:700');
+          applyButton.type = 'button';
+          applyButton.onclick = () => requestEdit(save.userId);
+        } else {
+          add(body,'strong','All skills are already at least 99.');
+        }
         const table = add(body,'table','','width:100%;border-collapse:collapse;font:clamp(12px,3.55vw,15px) system-ui;font-variant-numeric:tabular-nums');
         const names = {hitpoints:'Health',runecrafting:'Spellcrafting'};
         function line(values,tag) {
@@ -171,7 +184,7 @@
     preview.id = 'ds-level-preview';
     preview.textContent = 'Level 99 preview';
     preview.style.cssText = b.style.cssText + ';bottom:auto;top:36%;transform:translateY(calc(-100% - 6px));background:#235475;color:white';
-    preview.onclick = showPreview;
+    preview.onclick = () => showPreview(requestEdit);
     document.body.append(preview);
     current.onclick = () => {
       try {
@@ -180,7 +193,7 @@
         dialog.style.cssText = 'background:#13262e;color:white;max-width:min(86vw,410px);border:1px solid #99dfbf;border-radius:14px;padding:20px;margin:auto;font:16px/1.5 system-ui';
         const values = Object.fromEntries(skills.filter(k => Number.isFinite(xp[k])).map(k => [k,xp[k]]));
         const count = Object.values(values).filter(v => v >= target).length;
-        dialog.textContent = 'Current local save · v1.3.1 — ' + count + ' of ' + skills.length +
+        dialog.textContent = 'Current local save · v1.4.0 — ' + count + ' of ' + skills.length +
           ' skills at level 99 or higher. Share only the XP report. Keep the full save private.';
         const urls = [];
         function add(label, filename, data) {
@@ -209,7 +222,7 @@
       } catch (e) { alert('Current save: '+e.message); }
     };
     function show() {
-      b.textContent = message || 'Edit save · v1.3.1';
+      b.textContent = message || 'Edit save · v1.4.0';
       try {
         if (!message && backupFor(read().save.userId) !== null) { b.remove(); return; }
       } catch {}
@@ -219,17 +232,21 @@
     window.addEventListener('storage', event => {
       if (event.key === key || event.key === legacyKey || event.key?.startsWith('ds-level99-original-v2:')) show();
     });
-    b.onclick = () => {
+    b.onclick = () => requestEdit();
+    function requestEdit(previewOwner) {
       try {
-        if (message) { message = ''; show(); return; }
+        if (!previewOwner && message) { message = ''; show(); return; }
         const {save,below} = read();
-        if (backupFor(save.userId) !== null) { b.remove(); return; }
+        if (previewOwner && previewOwner !== save.userId)
+          return alert('Account changed. Refresh the preview and verify your character.');
+        const repeat = backupFor(save.userId) !== null;
         if (!below.length) return alert('All skills are already at least 99.');
-        if (!confirm('Close other game tabs and export your original save first. Reload to review the change to '+below.length+' skills?')) return;
+        const note = repeat ? 'Your original backup stays intact. The latest pre-edit backup will be replaced. ' : '';
+        if (!confirm(note+'Close other game tabs and export your original save first. Reload to review the change to '+below.length+' skills?')) return;
         sessionStorage.setItem(request,JSON.stringify({userId:save.userId,at:Date.now()}));
         location.reload();
       } catch (e) { alert('Level 99: '+e.message); }
-    };
+    }
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded',mount,{once:true});
   else mount();
