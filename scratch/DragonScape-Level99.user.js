@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DragonScape local level 99
 // @namespace    https://github.com/madisparn/dragonscape-gameplay
-// @version      1.7.2
+// @version      1.7.3
 // @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @description  Choose local action speed and preview level 99. Raise gold to 10 million or skills to level 99 in the local browser save after confirmation.
@@ -192,7 +192,7 @@
     button.type = 'button';
     button.id = 'ds-ticks';
     button.style.cssText = style + ';bottom:auto;top:36%;background:#26433f;color:#c0f7df';
-    button.title = 'Local action speed · 1× / 10× / 100×';
+    button.title = 'Local action speed · 1× / 10× / 100× / 1000×';
     let speed=1, offset=0, last=0, active=false, installed=false;
     const source=Function.prototype.toString;
     const frameSource='()=>{dv.delete(n)&&e(performance.now())}';
@@ -252,7 +252,7 @@
         if (!installed) { button.textContent='Speed unavailable'; return; }
       }
       advance(performance.now());
-      speed=speed===100 ? 1 : speed*10;
+      speed=speed===1000 ? 1 : speed*10;
       if (speed===1) active=false;
       label();
     };
@@ -278,7 +278,7 @@
     document.body.append(preview);
     mountTicks(b.style.cssText);
     function show() {
-      b.textContent = message || 'Edit save · v1.7.2';
+      b.textContent = message || 'Edit save · v1.7.3';
       try {
         if (!message && backupFor(read().save.userId) !== null) { b.remove(); return; }
       } catch {}
