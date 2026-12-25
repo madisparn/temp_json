@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         DragonScape local level 99
 // @namespace    https://github.com/madisparn/dragonscape-gameplay
-// @version      1.5.0
+// @version      1.6.0
 // @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
-// @description  Preview level 99 in the game tab. Export current save or skill XP. Raise gold to 10 million or skills to level 99 in the local browser save after confirmation.
+// @description  Preview level 99 and simulate +100M gold and +10K diamonds in the game tab. Export current save or skill XP. Raise gold to 10 million or skills to level 99 in the local browser save after confirmation.
 // @match        https://dragonscapeidle.com/*
 // @run-at       document-start
 // @inject-into  content
@@ -118,6 +118,45 @@
     });
   }
 
+  function simulatedBalances({gold,gems}) {
+    const total = (value,bonus) => {
+      if (!Number.isFinite(value) || value < 0 || value + bonus > Number.MAX_SAFE_INTEGER)
+        throw Error('Balance unavailable');
+      return (value + bonus).toLocaleString('en-US',{maximumFractionDigits:8});
+    };
+    return 'Gold '+total(gold,100000000)+' · Diamonds '+total(gems,10000);
+  }
+  let stopSimulation;
+  function simulate(owner) {
+    stopSimulation?.();
+    const bar = document.createElement('button');
+    bar.type = 'button';
+    bar.style.cssText = 'position:fixed;bottom:calc(12vh + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);z-index:2147483647;width:max-content;max-width:96vw;padding:9px 14px;background:#11232c;color:#ffda8b;border:1px solid #769e9a;border-radius:12px;white-space:pre-line;font:600 14px/1.5 system-ui';
+    let timer;
+    function stop() {
+      clearInterval(timer);
+      bar.remove();
+      stopSimulation = null;
+    }
+    function update() {
+      try {
+        const {save} = read();
+        if (save.userId !== owner) throw Error('Account changed');
+        const text = 'Simulation · Tap to dismiss\n'+simulatedBalances(save.state);
+        if (bar.textContent !== text) bar.textContent = text;
+        return true;
+      } catch {
+        stop();
+        return false;
+      }
+    }
+    if (!update()) return false;
+    bar.onclick = stopSimulation = stop;
+    document.body.append(bar);
+    timer = setInterval(update,3000);
+    return true;
+  }
+
   function showPreview(requestEdit) {
     const dialog = document.createElement('dialog');
     dialog.setAttribute('aria-label','Level 99 preview');
@@ -145,6 +184,20 @@
         const fmt = n => Math.ceil(n).toLocaleString('en-US');
         add(body,'div','Total level  '+fmt(sum('level'))+' → '+fmt(sum('projected')),'font-size:20px;color:#99dfbf;font-weight:700');
         add(body,'div',fmt(sum('gap'))+' XP needed · '+rows.filter(r=>r.gap>0).length+' skills below 99','color:#ffda8b');
+        const panel = add(body,'div','','background:#183642;border-radius:10px;padding:10px;margin:12px 0');
+        add(panel,'strong','Currency simulation · Display only');
+        try {
+          add(panel,'p',simulatedBalances(save.state),'color:#ffda8b;margin:6px 0');
+          const start = add(panel,'button','Simulate +100M gold & +10K diamonds',btn+';width:100%;background:#14674c');
+          start.type = 'button';
+          start.onclick = () => {
+            if (simulate(save.userId)) dialog.close();
+            else render();
+          };
+        } catch {
+          add(panel,'p','Waiting for valid gold and diamond balances.');
+        }
+        add(body,'strong','Local save edits');
         const gold = save.state.gold;
         const valid = Number.isFinite(gold) && gold >= 0;
         add(body,'div',valid ? 'Gold  '+gold.toLocaleString('en-US')+' → '+Math.max(gold,goldTarget).toLocaleString('en-US') : 'Gold unavailable','margin:10px 0;color:#ffda8b;font-size:17px');
@@ -213,7 +266,7 @@
         dialog.style.cssText = 'background:#13262e;color:white;max-width:min(86vw,410px);border:1px solid #99dfbf;border-radius:14px;padding:20px;margin:auto;font:16px/1.5 system-ui';
         const values = Object.fromEntries(skills.filter(k => Number.isFinite(xp[k])).map(k => [k,xp[k]]));
         const count = Object.values(values).filter(v => v >= target).length;
-        dialog.textContent = 'Current local save · v1.5.0 — ' + count + ' of ' + skills.length +
+        dialog.textContent = 'Current local save · v1.6.0 — ' + count + ' of ' + skills.length +
           ' skills at level 99 or higher. Share only the XP report. Keep the full save private.';
         const urls = [];
         function add(label, filename, data) {
@@ -242,7 +295,7 @@
       } catch (e) { alert('Current save: '+e.message); }
     };
     function show() {
-      b.textContent = message || 'Edit save · v1.5.0';
+      b.textContent = message || 'Edit save · v1.6.0';
       try {
         if (!message && backupFor(read().save.userId) !== null) { b.remove(); return; }
       } catch {}
