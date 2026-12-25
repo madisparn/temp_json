@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         DragonScape local level 99
 // @namespace    https://github.com/madisparn/dragonscape-gameplay
-// @version      1.1.1
+// @version      1.2.0
 // @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
-// @description  Raise skills below level 99 in the local browser save once, after confirmation.
+// @description  Export current save or skill XP. Raise skills below level 99 in the local browser save once, after confirmation.
 // @match        https://dragonscapeidle.com/*
 // @run-at       document-start
 // @inject-into  content
@@ -72,8 +72,50 @@
     b.type = 'button';
     b.style.cssText = 'position:fixed;right:6px;bottom:30%;z-index:2147483647;background:#fde4a0;color:#242014;border-radius:10px;padding:12px;font:14px system-ui;max-width:210px';
     document.body.append(b);
+    const current = document.createElement('button');
+    current.type = 'button';
+    current.id = 'ds-current-export';
+    current.textContent = 'Export current save';
+    current.style.cssText = b.style.cssText + ';bottom:auto;top:36%;background:#14674c;color:white';
+    if (document.getElementById('ds-local-export')) current.style.top = '45%';
+    document.body.append(current);
+    current.onclick = () => {
+      try {
+        const {raw,xp} = read();
+        const dialog = document.createElement('dialog');
+        dialog.style.cssText = 'background:#13262e;color:white;max-width:min(86vw,410px);border:1px solid #99dfbf;border-radius:14px;padding:20px;margin:auto;font:16px/1.5 system-ui';
+        const values = Object.fromEntries(skills.filter(k => Number.isFinite(xp[k])).map(k => [k,xp[k]]));
+        const count = Object.values(values).filter(v => v >= target).length;
+        dialog.textContent = 'Current local save · v1.2.0 — ' + count + ' of ' + skills.length +
+          ' skills at level 99 or higher. Share only the XP report. Keep the full save private.';
+        const urls = [];
+        function add(label, filename, data) {
+          const a = document.createElement('a');
+          a.textContent = label;
+          a.href = URL.createObjectURL(new Blob([data],{type:'application/json'}));
+          urls.push(a.href);
+          a.download = 'DragonScape-' + filename + '-' + Date.now() + '.json';
+          a.style.cssText = 'display:block;background:#99dfbf;color:#13262e;padding:12px;margin:12px 0;border-radius:8px;text-align:center';
+          dialog.append(a);
+        }
+        add('Download XP only','XP',JSON.stringify({xp:values},null,2));
+        add('Download current save','current',raw);
+        const close = document.createElement('button');
+        close.type = 'button';
+        close.textContent = 'Close';
+        close.style.cssText = 'padding:10px;color:white;background:transparent;font:16px system-ui';
+        close.onclick = () => dialog.close();
+        dialog.append(close);
+        dialog.onclose = () => {
+          dialog.remove();
+          setTimeout(() => urls.forEach(url => URL.revokeObjectURL(url)),30000);
+        };
+        document.body.append(dialog);
+        dialog.showModal();
+      } catch (e) { alert('Current save: '+e.message); }
+    };
     function show() {
-      b.textContent = message || 'Level 99 · v1.1.1';
+      b.textContent = message || 'Level 99 · v1.2.0';
       try {
         if (!message && localStorage.getItem(backup)) b.textContent = 'Get original JSON';
       } catch {}
