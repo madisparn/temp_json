@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DragonScape local level 99
 // @namespace    https://github.com/madisparn/dragonscape-gameplay
-// @version      1.7.6
+// @version      1.7.7
 // @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @description  Choose local action speed and preview level 99. Add 1 billion gold or raise skills to level 99 in the local browser save after confirmation.
@@ -106,6 +106,29 @@
     const {save} = read();
     openingGold = {owner:save.userId,value:save.state.gold};
   } catch {}
+  // Keep only a known error category in memory. Never retain the error object.
+  let lastRewardWarning='';
+  function watchRewardWarnings() {
+    const warn=console.warn;
+    const known=new Set(['not-found','failed-precondition','permission-denied',
+      'unauthenticated','deadline-exceeded','unavailable','resource-exhausted',
+      'internal','unknown','aborted','cancelled','invalid-argument','already-exists',
+      'out-of-range','unimplemented','data-loss']);
+    if (typeof warn!=='function') return;
+    console.warn=function(...args) {
+      try {
+        const [prefix,error]=args;
+        const kind=prefix==='[GameReward] claim failed, will retry:' ? 'Reward request' :
+          prefix==='[Inbox] reclaim receipt not stamped:' ? 'Inbox receipt' : '';
+        if (kind) {
+          const code=typeof error?.code==='string' ? error.code.replace(/^(functions|firestore)\//,'') : '';
+          lastRewardWarning=kind+' · '+(known.has(code)?code:'unspecified')+' · '+new Date().toLocaleTimeString();
+        }
+      } catch {}
+      return Reflect.apply(warn,console,args);
+    };
+  }
+  try { watchRewardWarnings(); } catch {}
   let localSaveFailing=false;
   window.addEventListener('app:local-save-status',event=>{
     localSaveFailing=event.detail?.failing===true;
@@ -167,6 +190,8 @@
         const fmt = n => Math.ceil(n).toLocaleString('en-US');
         add(body,'div','Total level  '+fmt(sum('level'))+' → '+fmt(sum('projected')),'font-size:20px;color:#99dfbf;font-weight:700');
         add(body,'div',fmt(sum('gap'))+' XP needed · '+rows.filter(r=>r.gap>0).length+' skills below 99','color:#ffda8b');
+        add(body,'div','Last reward warning · '+(lastRewardWarning || 'None logged in this tab'),
+          'margin-top:10px;color:#ffda8b;overflow-wrap:anywhere');
         if (localSaveFailing)
           add(body,'p','The game reports a local save failure. Check browser storage before claiming rewards.','color:#ffb6a3');
         const claims=Object.values(save.state.achievementsClaimed ?? {}).reduce(
@@ -332,7 +357,7 @@
     document.body.append(preview);
     mountTicks(b.style.cssText,[b,preview]);
     function show() {
-      b.textContent = message || 'Edit save · v1.7.6';
+      b.textContent = message || 'Edit save · v1.7.7';
       try {
         if (!message && backupFor(read().save.userId) !== null) { b.remove(); return; }
       } catch {}
