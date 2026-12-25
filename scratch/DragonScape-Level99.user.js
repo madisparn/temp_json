@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         DragonScape local level 99
 // @namespace    https://github.com/madisparn/dragonscape-gameplay
-// @version      1.7.4
+// @version      1.7.5
 // @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
-// @description  Choose local action speed and preview level 99. Raise gold to 10 million or skills to level 99 in the local browser save after confirmation.
+// @description  Choose local action speed and preview level 99. Add 1 billion gold or raise skills to level 99 in the local browser save after confirmation.
 // @match        https://dragonscapeidle.com/*
 // @run-at       document-start
 // @inject-into  page
@@ -16,7 +16,7 @@
   'use strict';
   if (self !== top || location.origin !== 'https://dragonscapeidle.com') return;
   const key = 'idle_skiller_final_v1';
-  const request = 'ds-level99-request-v2';
+  const request = 'ds-level99-request-v3';
   // Never move or delete the original shared key. Only its owner may use it.
   const legacyKey = 'ds-level99-original-v1';
   const backupKey = id => 'ds-level99-original-v2:' + encodeURIComponent(id);
@@ -46,13 +46,15 @@
     const below = skills.filter(k => (xp[k] ?? 0) < target);
     return {raw,save,xp,below};
   }
-  const goldTarget = 10000000;
+  const goldBonus = 1_000_000_000;
+  const goldLimit = 100_000_000_000; // Build 2.165.2 save limit
   function canRaiseGold(gold) {
-    return Number.isFinite(gold) && gold >= 0 && gold < goldTarget;
+    return Number.isFinite(gold) && gold >= 0 && gold <= goldLimit - goldBonus;
   }
   function describeEdit(mode,save,below) {
     if (mode === 'gold' && canRaiseGold(save.state.gold))
-      return 'Raise gold from '+save.state.gold.toLocaleString('en-US')+' to 10,000,000 without changing skills';
+      return 'Add 1,000,000,000 gold ('+save.state.gold.toLocaleString('en-US')+' → '+
+        (save.state.gold+goldBonus).toLocaleString('en-US')+') without changing skills';
     if (mode === 'levels' && below.length) return 'Raise '+below.length+' skills to 99 without changing gold';
     throw Error('No eligible change. Refresh the preview.');
   }
@@ -88,12 +90,12 @@
     if (localStorage.getItem(backup) !== raw || localStorage.getItem(key) !== raw) {
       throw Error('Backup failed or save changed. No edit made.');
     }
-    if (mode === 'gold') save.state.gold = goldTarget;
+    if (mode === 'gold') save.state.gold += goldBonus;
     else for (const k of below) xp[k] = target;
     const updated = JSON.stringify(save);
     localStorage.setItem(key,updated);
     if (localStorage.getItem(key) !== updated) throw Error('Could not verify the local change.');
-    if (mode === 'gold') return 'Local gold set to 10,000,000. Check after sync.';
+    if (mode === 'gold') return 'Local gold now '+save.state.gold.toLocaleString('en-US')+'. Check after sync.';
     return 'Updated '+below.length+' local skills. Check levels after sync.';
   }
   let message;
@@ -165,9 +167,11 @@
         add(body,'div',goldStatus(save),'margin:10px 0;color:#ffda8b;font-size:17px');
         add(body,'p','Gold in this browser only. Refresh reads the latest autosave.','color:#ccdade');
         if (canRaiseGold(gold)) {
-          const cash = add(body,'button','Apply 10M gold only',btn+';width:100%;background:#ffda8b;color:#13262e;font-weight:700');
+          const cash = add(body,'button','Add 1B gold only',btn+';width:100%;background:#ffda8b;color:#13262e;font-weight:700');
           cash.type = 'button';
           cash.onclick = () => requestEdit(save.userId,'gold');
+        } else if (Number.isFinite(gold) && gold > goldLimit - goldBonus) {
+          add(body,'p','Adding 1B would exceed the 100B gold limit.');
         }
         add(body,'p','Gold and skills apply separately. Apply to game raises lower skills to 99 in your local save. Higher levels stay unchanged. Cloud sync may replace or upload the edit.','margin:8px 0;color:#ccdade');
         if (below.length) {
@@ -294,7 +298,7 @@
     document.body.append(preview);
     mountTicks(b.style.cssText);
     function show() {
-      b.textContent = message || 'Edit save · v1.7.4';
+      b.textContent = message || 'Edit save · v1.7.5';
       try {
         if (!message && backupFor(read().save.userId) !== null) { b.remove(); return; }
       } catch {}
