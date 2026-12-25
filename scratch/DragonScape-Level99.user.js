@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DragonScape local level 99
 // @namespace    https://github.com/madisparn/dragonscape-gameplay
-// @version      1.3.0
+// @version      1.3.1
 // @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @description  Preview level 99 in the game tab. Export current save or skill XP. Raise skills below level 99 in the local browser save once, after confirmation.
@@ -180,7 +180,7 @@
         dialog.style.cssText = 'background:#13262e;color:white;max-width:min(86vw,410px);border:1px solid #99dfbf;border-radius:14px;padding:20px;margin:auto;font:16px/1.5 system-ui';
         const values = Object.fromEntries(skills.filter(k => Number.isFinite(xp[k])).map(k => [k,xp[k]]));
         const count = Object.values(values).filter(v => v >= target).length;
-        dialog.textContent = 'Current local save · v1.3.0 — ' + count + ' of ' + skills.length +
+        dialog.textContent = 'Current local save · v1.3.1 — ' + count + ' of ' + skills.length +
           ' skills at level 99 or higher. Share only the XP report. Keep the full save private.';
         const urls = [];
         function add(label, filename, data) {
@@ -209,10 +209,11 @@
       } catch (e) { alert('Current save: '+e.message); }
     };
     function show() {
-      b.textContent = message || 'Edit save · v1.3.0';
+      b.textContent = message || 'Edit save · v1.3.1';
       try {
-        if (!message && backupFor(read().save.userId) !== null) b.textContent = 'Get original JSON';
+        if (!message && backupFor(read().save.userId) !== null) { b.remove(); return; }
       } catch {}
+      if (!b.isConnected) document.body.append(b);
     }
     show();
     window.addEventListener('storage', event => {
@@ -222,22 +223,7 @@
       try {
         if (message) { message = ''; show(); return; }
         const {save,below} = read();
-        const original = backupFor(save.userId);
-        if ((original !== null) !== (b.textContent === 'Get original JSON')) {
-          show();
-          return;
-        }
-        if (original !== null) {
-          if (JSON.parse(original).userId !== save.userId) throw Error('Backup belongs to a different account.');
-          const link = document.createElement('a');
-          link.href = URL.createObjectURL(new Blob([original],{type:'application/json'}));
-          link.download = 'DragonScape-before-99.json';
-          document.body.append(link);
-          link.click();
-          link.remove();
-          setTimeout(() => URL.revokeObjectURL(link.href),30000);
-          return;
-        }
+        if (backupFor(save.userId) !== null) { b.remove(); return; }
         if (!below.length) return alert('All skills are already at least 99.');
         if (!confirm('Close other game tabs and export your original save first. Reload to review the change to '+below.length+' skills?')) return;
         sessionStorage.setItem(request,JSON.stringify({userId:save.userId,at:Date.now()}));
