@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         DragonScape local level 99
 // @namespace    https://github.com/madisparn/dragonscape-gameplay
-// @version      1.4.0
+// @version      1.5.0
 // @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
-// @description  Preview level 99 in the game tab. Export current save or skill XP. Raise skills below level 99 in the local browser save after confirmation.
+// @description  Preview level 99 in the game tab. Export current save or skill XP. Raise gold to 10 million or skills to level 99 in the local browser save after confirmation.
 // @match        https://dragonscapeidle.com/*
 // @run-at       document-start
 // @inject-into  content
@@ -16,7 +16,7 @@
   'use strict';
   if (self !== top || location.origin !== 'https://dragonscapeidle.com') return;
   const key = 'idle_skiller_final_v1';
-  const request = 'ds-level99-request-v1';
+  const request = 'ds-level99-request-v2';
   // Never move or delete the original shared key. Only its owner may use it.
   const legacyKey = 'ds-level99-original-v1';
   const backupKey = id => 'ds-level99-original-v2:' + encodeURIComponent(id);
@@ -46,11 +46,21 @@
     const below = skills.filter(k => (xp[k] ?? 0) < target);
     return {raw,save,xp,below};
   }
+  const goldTarget = 10000000;
+  function canRaiseGold(gold) {
+    return Number.isFinite(gold) && gold >= 0 && gold < goldTarget;
+  }
+  function describeEdit(mode,save,below) {
+    if (mode === 'gold' && canRaiseGold(save.state.gold))
+      return 'Raise gold from '+save.state.gold.toLocaleString('en-US')+' to 10,000,000 without changing skills';
+    if (mode === 'levels' && below.length) return 'Raise '+below.length+' skills to 99 without changing gold';
+    throw Error('No eligible change. Refresh the preview.');
+  }
   function apply() {
     const pending = sessionStorage.getItem(request);
     if (!pending) return '';
     sessionStorage.removeItem(request);
-    const {userId,at} = JSON.parse(pending);
+    const {userId,at,mode} = JSON.parse(pending);
     const {raw,save,xp,below} = read();
     if (userId !== save.userId) return 'Cancelled: different local account. Verify your character.';
     const elapsed = Date.now() - at;
@@ -64,8 +74,8 @@
     if (phase !== 'loading' && !earlyBoot) {
       return 'Cancelled: Firefox started the script too late (' + phase + '). Check document-start in Violentmonkey.';
     }
-    if (!below.length) return 'All skills are already at least 99.';
-    if (!confirm('Raise '+below.length+' skills to 99 in this browser save? Higher levels stay unchanged. The game may sync or replace the edit. Your account and leaderboard may be affected.')) return 'Cancelled.';
+    const edit = describeEdit(mode,save,below);
+    if (!confirm(edit+' in this browser save? The game may sync or replace the edit. Your account and leaderboard may be affected.')) return 'Cancelled.';
     // Preserve the first backup even if a cloud sync reverted a previous edit.
     const original = backupFor(save.userId);
     const backup = original === null ? backupKey(save.userId)
@@ -78,10 +88,12 @@
     if (localStorage.getItem(backup) !== raw || localStorage.getItem(key) !== raw) {
       throw Error('Backup failed or save changed. No edit made.');
     }
-    for (const k of below) xp[k] = target;
+    if (mode === 'gold') save.state.gold = goldTarget;
+    else for (const k of below) xp[k] = target;
     const updated = JSON.stringify(save);
     localStorage.setItem(key,updated);
     if (localStorage.getItem(key) !== updated) throw Error('Could not verify the local change.');
+    if (mode === 'gold') return 'Local gold set to 10,000,000. Check after sync.';
     return 'Updated '+below.length+' local skills. Check levels after sync.';
   }
   let message;
@@ -133,7 +145,15 @@
         const fmt = n => Math.ceil(n).toLocaleString('en-US');
         add(body,'div','Total level  '+fmt(sum('level'))+' → '+fmt(sum('projected')),'font-size:20px;color:#99dfbf;font-weight:700');
         add(body,'div',fmt(sum('gap'))+' XP needed · '+rows.filter(r=>r.gap>0).length+' skills below 99','color:#ffda8b');
-        add(body,'p','Apply raises lower skills to 99 in your local save. Higher levels stay unchanged. Cloud sync may replace or upload the edit.','margin:8px 0;color:#ccdade');
+        const gold = save.state.gold;
+        const valid = Number.isFinite(gold) && gold >= 0;
+        add(body,'div',valid ? 'Gold  '+gold.toLocaleString('en-US')+' → '+Math.max(gold,goldTarget).toLocaleString('en-US') : 'Gold unavailable','margin:10px 0;color:#ffda8b;font-size:17px');
+        if (canRaiseGold(gold)) {
+          const cash = add(body,'button','Apply 10M gold only',btn+';width:100%;background:#ffda8b;color:#13262e;font-weight:700');
+          cash.type = 'button';
+          cash.onclick = () => requestEdit(save.userId,'gold');
+        }
+        add(body,'p','Gold and skills apply separately. Apply to game raises lower skills to 99 in your local save. Higher levels stay unchanged. Cloud sync may replace or upload the edit.','margin:8px 0;color:#ccdade');
         if (below.length) {
           const applyButton = add(body,'button','Apply to game',btn+';width:100%;background:#ffda8b;color:#13262e;font-weight:700');
           applyButton.type = 'button';
@@ -193,7 +213,7 @@
         dialog.style.cssText = 'background:#13262e;color:white;max-width:min(86vw,410px);border:1px solid #99dfbf;border-radius:14px;padding:20px;margin:auto;font:16px/1.5 system-ui';
         const values = Object.fromEntries(skills.filter(k => Number.isFinite(xp[k])).map(k => [k,xp[k]]));
         const count = Object.values(values).filter(v => v >= target).length;
-        dialog.textContent = 'Current local save · v1.4.0 — ' + count + ' of ' + skills.length +
+        dialog.textContent = 'Current local save · v1.5.0 — ' + count + ' of ' + skills.length +
           ' skills at level 99 or higher. Share only the XP report. Keep the full save private.';
         const urls = [];
         function add(label, filename, data) {
@@ -222,7 +242,7 @@
       } catch (e) { alert('Current save: '+e.message); }
     };
     function show() {
-      b.textContent = message || 'Edit save · v1.4.0';
+      b.textContent = message || 'Edit save · v1.5.0';
       try {
         if (!message && backupFor(read().save.userId) !== null) { b.remove(); return; }
       } catch {}
@@ -233,17 +253,17 @@
       if (event.key === key || event.key === legacyKey || event.key?.startsWith('ds-level99-original-v2:')) show();
     });
     b.onclick = () => requestEdit();
-    function requestEdit(previewOwner) {
+    function requestEdit(previewOwner,mode='levels') {
       try {
         if (!previewOwner && message) { message = ''; show(); return; }
         const {save,below} = read();
         if (previewOwner && previewOwner !== save.userId)
           return alert('Account changed. Refresh the preview and verify your character.');
         const repeat = backupFor(save.userId) !== null;
-        if (!below.length) return alert('All skills are already at least 99.');
+        const edit = describeEdit(mode,save,below);
         const note = repeat ? 'Your original backup stays intact. The latest pre-edit backup will be replaced. ' : '';
-        if (!confirm(note+'Close other game tabs and export your original save first. Reload to review the change to '+below.length+' skills?')) return;
-        sessionStorage.setItem(request,JSON.stringify({userId:save.userId,at:Date.now()}));
+        if (!confirm(note+'Close other game tabs and export your original save first. Reload to review this change? '+edit+'.')) return;
+        sessionStorage.setItem(request,JSON.stringify({userId:save.userId,mode,at:Date.now()}));
         location.reload();
       } catch (e) { alert('Level 99: '+e.message); }
     }
