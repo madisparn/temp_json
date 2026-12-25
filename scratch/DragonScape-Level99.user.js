@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DragonScape local level 99
 // @namespace    https://github.com/madisparn/dragonscape-gameplay
-// @version      1.2.0
+// @version      1.2.1
 // @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @description  Export current save or skill XP. Raise skills below level 99 in the local browser save once, after confirmation.
@@ -17,7 +17,21 @@
   if (self !== top || location.origin !== 'https://dragonscapeidle.com') return;
   const key = 'idle_skiller_final_v1';
   const request = 'ds-level99-request-v1';
-  const backup = 'ds-level99-original-v1';
+  // Never move or delete the original shared key. Only its owner may use it.
+  const legacyKey = 'ds-level99-original-v1';
+  const backupKey = id => 'ds-level99-original-v2:' + encodeURIComponent(id);
+  function backupFor(id) {
+    const own = localStorage.getItem(backupKey(id));
+    if (own !== null) {
+      if (JSON.parse(own)?.userId !== id) throw Error('Backup owner mismatch.');
+      return own;
+    }
+    const previous = localStorage.getItem(legacyKey);
+    if (previous === null) return null;
+    const owner = JSON.parse(previous)?.userId;
+    if (!owner || typeof owner !== 'string') throw Error('Cannot identify the previous backup owner.');
+    return owner === id ? previous : null;
+  }
   const skills = 'fishing woodcutting cooking mining smithing firemaking crafting fletching thieving exploring melee ranged magic hitpoints runecrafting farming prayer brewing pets'.split(' ');
   const target = 13500000;
   function read() {
@@ -52,7 +66,9 @@
     }
     if (!below.length) return 'All skills are already at least 99.';
     if (!confirm('Raise '+below.length+' skills to 99 in this browser save? Higher levels stay unchanged. The game may sync or replace the edit. Your account and leaderboard may be affected.')) return 'Cancelled.';
-    if (localStorage.getItem(backup) !== null) throw Error('An earlier backup exists. No changes made.');
+    const backup = backupKey(save.userId);
+    if (localStorage.getItem(key) !== raw) throw Error('Save changed. No edit made.');
+    if (backupFor(save.userId) !== null) throw Error('An earlier backup exists. No changes made.');
     localStorage.setItem(backup,raw);
     if (localStorage.getItem(backup) !== raw || localStorage.getItem(key) !== raw) {
       throw Error('Backup failed or save changed. No edit made.');
@@ -86,7 +102,7 @@
         dialog.style.cssText = 'background:#13262e;color:white;max-width:min(86vw,410px);border:1px solid #99dfbf;border-radius:14px;padding:20px;margin:auto;font:16px/1.5 system-ui';
         const values = Object.fromEntries(skills.filter(k => Number.isFinite(xp[k])).map(k => [k,xp[k]]));
         const count = Object.values(values).filter(v => v >= target).length;
-        dialog.textContent = 'Current local save · v1.2.0 — ' + count + ' of ' + skills.length +
+        dialog.textContent = 'Current local save · v1.2.1 — ' + count + ' of ' + skills.length +
           ' skills at level 99 or higher. Share only the XP report. Keep the full save private.';
         const urls = [];
         function add(label, filename, data) {
@@ -115,17 +131,24 @@
       } catch (e) { alert('Current save: '+e.message); }
     };
     function show() {
-      b.textContent = message || 'Level 99 · v1.2.0';
+      b.textContent = message || 'Level 99 · v1.2.1';
       try {
-        if (!message && localStorage.getItem(backup)) b.textContent = 'Get original JSON';
+        if (!message && backupFor(read().save.userId) !== null) b.textContent = 'Get original JSON';
       } catch {}
     }
     show();
+    window.addEventListener('storage', event => {
+      if (event.key === key || event.key === legacyKey || event.key?.startsWith('ds-level99-original-v2:')) show();
+    });
     b.onclick = () => {
       try {
         if (message) { message = ''; show(); return; }
         const {save,below} = read();
-        const original = localStorage.getItem(backup);
+        const original = backupFor(save.userId);
+        if ((original !== null) !== (b.textContent === 'Get original JSON')) {
+          show();
+          return;
+        }
         if (original !== null) {
           if (JSON.parse(original).userId !== save.userId) throw Error('Backup belongs to a different account.');
           const link = document.createElement('a');
