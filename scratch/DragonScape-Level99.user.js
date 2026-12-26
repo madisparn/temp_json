@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         DragonScape local level 99
 // @namespace    https://github.com/madisparn/dragonscape-gameplay
-// @version      1.7.7
+// @version      1.8.0
 // @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
-// @description  Choose local action speed and preview level 99. Add 1 billion gold or raise skills to level 99 in the local browser save after confirmation.
+// @description  Choose local action and farming speed and preview level 99. Add 1 billion gold or raise skills to level 99 in the local browser save after confirmation.
 // @match        https://dragonscapeidle.com/*
 // @run-at       document-start
 // @inject-into  page
@@ -239,6 +239,52 @@
     dialog.showModal();
   }
 
+  // The field display and the harvest checks use separate growth calculations.
+  // Leave crop definitions, planting timestamps and harvest rewards untouched.
+  function connectFarming(events,crops,getSpeed) {
+    const modifiers=events?.getAggregatedModifiers;
+    const growth=crops?.calculateCropGrowth;
+    if (typeof modifiers!=='function' || typeof growth!=='function') return false;
+    // Previously mounted handlers may hold the unscaled event multiplier.
+    // Mark scaled values so the harvest check never applies the speed twice.
+    class FarmRate extends Number {
+      constructor(base,rate) { super(base*rate); this.base=base; }
+    }
+    function withSpeed(...args) {
+      const result=modifiers.apply(this,args);
+      const speeds=result.skillSpeedMultipliers;
+      const initial=speeds.farming;
+      const base=initial || 1;
+      let cached;
+      Object.defineProperty(speeds,'farming',{
+        configurable:true,enumerable:true,
+        get() {
+          const multiplier=getSpeed();
+          if (multiplier===1) return initial;
+          if (!cached || Number(cached)!==base*multiplier) cached=new FarmRate(base,multiplier);
+          return cached;
+        }
+      });
+      return result;
+    }
+    function check(field,now,fast,multiplier=1,gear) {
+      const base=multiplier instanceof FarmRate ? multiplier.base : multiplier;
+      const factor=getSpeed();
+      const result=growth.call(this,field,now,fast,base*factor,gear);
+      // The notification scheduler divides remaining work by its own multiplier.
+      const ratio=Number(multiplier)/(base*factor);
+      return ratio===1 || !Number.isFinite(ratio) ? result : {...result,remainingMs:result.remainingMs*ratio};
+    }
+    try {
+      events.getAggregatedModifiers=withSpeed;
+      crops.calculateCropGrowth=check;
+      if (events.getAggregatedModifiers===withSpeed && crops.calculateCropGrowth===check) return true;
+    } catch {}
+    if (events.getAggregatedModifiers===withSpeed) events.getAggregatedModifiers=modifiers;
+    if (crops.calculateCropGrowth===check) crops.calculateCropGrowth=growth;
+    return false;
+  }
+
   // Build 2.165.2 dispatches skill and combat frames with this exact callback.
   // Keep the offset continuous when returning to 1x, even mid-action.
   function mountTicks(style,controls) {
@@ -246,7 +292,7 @@
     button.type = 'button';
     button.id = 'ds-ticks';
     button.style.cssText = style + ';bottom:auto;top:36%;background:#26433f;color:#c0f7df';
-    button.title = 'Local action speed · 1× / 10× / 100× / 1000×';
+    button.title = 'Action and farming speed · 1× / 10× / 100× / 1000×';
     let speed=1, offset=0, last=0, active=false, installed=false;
     // Both individual and bulk achievement claims open modal dialogs.
     // Yield the screen to the game and use normal timing until it closes.
@@ -273,12 +319,21 @@
     });
     observer.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['aria-modal','role']});
     updateModal();
+    let farming=false;
+    const entry=document.querySelector('script[type="module"][src="/assets/main-DlEr5_3G.js"]');
+    if (entry && new URL(entry.src).origin===location.origin) {
+      // Reuse the game's existing module instance, only for the verified build.
+      import(entry.src).then(module=>{
+        farming=connectFarming(module.dN,module.cl,()=>document.hidden ? 1 : rate());
+        label();
+      }).catch(()=>{ farming=false; label(); });
+    }
     const source=Function.prototype.toString;
     const frameSource='()=>{dv.delete(n)&&e(performance.now())}';
     // The delay between enemies runs outside the frame scheduler.
     const respawnSource='()=>{u({combatState:fn.FIGHTING})}';
     function label() {
-      button.textContent='Speed '+speed+'×'+(speed===1 ? '' : active ? ' · active' : ' · waiting');
+      button.textContent='Speed '+speed+'×'+(speed===1 ? '' : farming ? ' · crops' : active ? ' · actions only' : ' · waiting');
     }
     function advance(now) {
       const elapsed=now-last;
@@ -357,7 +412,7 @@
     document.body.append(preview);
     mountTicks(b.style.cssText,[b,preview]);
     function show() {
-      b.textContent = message || 'Edit save · v1.7.7';
+      b.textContent = message || 'Edit save · v1.8.0';
       try {
         if (!message && backupFor(read().save.userId) !== null) { b.remove(); return; }
       } catch {}
