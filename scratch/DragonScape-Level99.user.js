@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DragonScape local level 99
 // @namespace    https://github.com/madisparn/dragonscape-gameplay
-// @version      1.8.1
+// @version      1.8.2
 // @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @description  Choose local action and farming speed and preview level 99. Add 1 billion gold or raise skills to level 99 in the local browser save after confirmation.
@@ -311,12 +311,46 @@
     const modalSelector='[role="dialog"][aria-modal="true"]';
     let modal=false;
     const rate=()=>modal ? 1 : speed;
+    const visibilityKey='ds-controls-collapsed-v1';
+    let collapsed=false;
+    try { collapsed=localStorage.getItem(visibilityKey)==='1'; } catch {}
+    const toggle=document.createElement('button');
+    toggle.type='button';
+    toggle.id='ds-controls-toggle';
+    toggle.style.cssText='position:fixed;right:0;top:max(4px,calc(36% - 98px));z-index:2147483647;width:36px;height:44px;padding:0;border:1px solid #90bcb9;border-right:0;border-radius:12px 0 0 12px;color:white;background:#14343c;font:26px/1 system-ui';
+    const floating=[...controls,button];
+    for (const control of [...floating,toggle]) {
+      control.style.opacity='0.5';
+      control.style.transition='opacity 120ms';
+      control.style.touchAction='manipulation';
+      const brighten=()=>{ control.style.opacity='1'; };
+      const dim=()=>{ control.style.opacity='0.5'; };
+      control.addEventListener('pointerenter',brighten);
+      control.addEventListener('pointerdown',brighten);
+      for (const event of ['pointerleave','pointerup','pointercancel','blur'])
+        control.addEventListener(event,dim);
+    }
+    function displayControls() {
+      toggle.hidden=modal;
+      toggle.textContent=collapsed ? '‹' : '›';
+      toggle.title=collapsed ? 'Show userscript buttons' : 'Hide userscript buttons';
+      toggle.setAttribute('aria-label',toggle.title);
+      toggle.setAttribute('aria-expanded',String(!collapsed));
+      for (const control of floating) control.hidden=modal || collapsed;
+    }
+    toggle.onclick=()=>{
+      collapsed=!collapsed;
+      displayControls();
+      try { localStorage.setItem(visibilityKey,collapsed ? '1' : '0'); } catch {}
+    };
+    displayControls();
+    document.body.append(toggle);
     function updateModal() {
       const open=!!document.querySelector(modalSelector);
       if (open===modal) return;
       last=performance.now();
       modal=open;
-      for (const control of [...controls,button]) control.hidden=open;
+      displayControls();
     }
     const observer=new MutationObserver(records=>{
       for (const record of records) {
@@ -413,7 +447,7 @@
   }
 
   function mount() {
-    if (document.getElementById('ds-99')) return;
+    if (document.getElementById('ds-controls-toggle')) return;
     const b = document.createElement('button');
     b.id = 'ds-99';
     b.type = 'button';
@@ -428,7 +462,7 @@
     document.body.append(preview);
     mountTicks(b.style.cssText,[b,preview]);
     function show() {
-      b.textContent = message || 'Edit save · v1.8.1';
+      b.textContent = message || 'Edit save · v1.8.2';
       try {
         if (!message && backupFor(read().save.userId) !== null) { b.remove(); return; }
       } catch {}
