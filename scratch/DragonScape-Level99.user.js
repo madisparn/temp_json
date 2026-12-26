@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DragonScape local level 99
 // @namespace    https://github.com/madisparn/dragonscape-gameplay
-// @version      1.8.0
+// @version      1.8.1
 // @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @description  Choose local action and farming speed and preview level 99. Add 1 billion gold or raise skills to level 99 in the local browser save after confirmation.
@@ -285,7 +285,19 @@
     return false;
   }
 
-  // Build 2.165.2 dispatches skill and combat frames with this exact callback.
+  // Match each supported browser build to its exact scheduler and farm exports.
+  const builds = {
+    '/assets/main-DlEr5_3G.js': {
+      version:'2.165.2', events:'dN', crops:'cl',
+      frame:'()=>{dv.delete(n)&&e(performance.now())}',
+      respawn:'()=>{u({combatState:fn.FIGHTING})}'
+    },
+    '/assets/main-DcRh6gzA.js': {
+      version:'2.166.0', events:'dP', crops:'ck',
+      frame:'()=>{zv.delete(n)&&e(performance.now())}',
+      respawn:'()=>{u({combatState:pn.FIGHTING})}'
+    }
+  };
   // Keep the offset continuous when returning to 1x, even mid-action.
   function mountTicks(style,controls) {
     const button = document.createElement('button');
@@ -320,20 +332,23 @@
     observer.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['aria-modal','role']});
     updateModal();
     let farming=false;
-    const entry=document.querySelector('script[type="module"][src="/assets/main-DlEr5_3G.js"]');
-    if (entry && new URL(entry.src).origin===location.origin) {
-      // Reuse the game's existing module instance, only for the verified build.
+    const entry=Array.from(document.querySelectorAll('script[type="module"][src]')).find(script=>{
+      const url=new URL(script.src);
+      return url.origin===location.origin && builds[url.pathname];
+    });
+    const build=entry && builds[new URL(entry.src).pathname];
+    const source=Function.prototype.toString;
+    if (build) {
+      button.title+=' · '+build.version;
       import(entry.src).then(module=>{
-        farming=connectFarming(module.dN,module.cl,()=>document.hidden ? 1 : rate());
+        farming=connectFarming(module[build.events],module[build.crops],()=>document.hidden ? 1 : rate());
         label();
       }).catch(()=>{ farming=false; label(); });
     }
-    const source=Function.prototype.toString;
-    const frameSource='()=>{dv.delete(n)&&e(performance.now())}';
-    // The delay between enemies runs outside the frame scheduler.
-    const respawnSource='()=>{u({combatState:fn.FIGHTING})}';
     function label() {
-      button.textContent='Speed '+speed+'×'+(speed===1 ? '' : farming ? ' · crops' : active ? ' · actions only' : ' · waiting');
+      if (!build) { button.textContent='Speed · unsupported build'; return; }
+      const status=active ? (farming ? 'active + crops' : 'actions only') : (farming ? 'crops' : 'waiting');
+      button.textContent='Speed '+speed+'×'+(speed===1 ? '' : ' · '+status);
     }
     function advance(now) {
       const elapsed=now-last;
@@ -367,12 +382,12 @@
       const original=window.setTimeout;
       function schedule(callback,delay,...args) {
         if (typeof callback==='function' && typeof delay==='number' && delay>=1 && delay<=100 &&
-            source.call(callback)===frameSource) {
+            source.call(callback)===build.frame) {
           const wait=Math.max(1,Math.ceil(delay/rate()));
           return original.call(window,()=>frame(callback),wait);
         }
         if (rate()>1 && delay===1000 && typeof callback==='function' &&
-            source.call(callback)===respawnSource) {
+            source.call(callback)===build.respawn) {
           return original.call(window,callback,delay/rate(),...args);
         }
         return Reflect.apply(original,window,arguments);
@@ -381,6 +396,7 @@
       installed=window.setTimeout===schedule;
     }
     button.onclick=()=>{
+      if (!build) return;
       if (!installed) {
         try { install(); } catch {}
         if (!installed) { button.textContent='Speed unavailable'; return; }
@@ -412,7 +428,7 @@
     document.body.append(preview);
     mountTicks(b.style.cssText,[b,preview]);
     function show() {
-      b.textContent = message || 'Edit save · v1.8.0';
+      b.textContent = message || 'Edit save · v1.8.1';
       try {
         if (!message && backupFor(read().save.userId) !== null) { b.remove(); return; }
       } catch {}
