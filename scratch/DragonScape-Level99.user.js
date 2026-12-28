@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DragonScape local level 99
 // @namespace    https://github.com/madisparn/dragonscape-gameplay
-// @version      1.8.3
+// @version      1.8.4
 // @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @description  Choose local action and farming speed and preview level 99. Add 1 billion gold or raise skills to level 99 in the local browser save after confirmation.
@@ -241,7 +241,7 @@
 
   // The field display and the harvest checks use separate growth calculations.
   // Leave crop definitions, planting timestamps and harvest rewards untouched.
-  function connectFarming(events,crops,getSpeed) {
+  function connectFarmingAndMining(events,crops,getSpeed) {
     const modifiers=events?.getAggregatedModifiers;
     const growth=crops?.calculateCropGrowth;
     if (typeof modifiers!=='function' || typeof growth!=='function') return false;
@@ -252,6 +252,16 @@
     }
     function withSpeed(...args) {
       const result=modifiers.apply(this,args);
+      // The game adds this bonus before rolling the silver/gold split.
+      const originalBonus=result.preciousNodeChanceBonus;
+      Object.defineProperty(result,'preciousNodeChanceBonus',{
+        configurable:true,enumerable:true,
+        get() {
+          const speed=getSpeed();
+          const extra=speed===100000 ? 0.50 : speed===1000 ? 0.10 : 0;
+          return extra ? Math.min(1,(originalBonus ?? 0)+extra) : originalBonus;
+        }
+      });
       const speeds=result.skillSpeedMultipliers;
       const initial=speeds.farming;
       const base=initial || 1;
@@ -306,7 +316,7 @@
     button.style.cssText = style + ';bottom:auto;top:36%;background:#26433f;color:#c0f7df';
     const speeds=[1,1000,100000];
     const formatSpeed=value=>value===100000 ? '100K×' : value+'×';
-    button.title='Action and farming speed · '+speeds.map(formatSpeed).join(' / ');
+    button.title='Action, farming and mining speed · '+speeds.map(formatSpeed).join(' / ');
     let speed=1, offset=0, last=0, active=false, installed=false;
     // Both individual and bulk achievement claims open modal dialogs.
     // Yield the screen to the game and use normal timing until it closes.
@@ -377,13 +387,13 @@
     if (build) {
       button.title+=' · '+build.version;
       import(entry.src).then(module=>{
-        farming=connectFarming(module[build.events],module[build.crops],()=>document.hidden ? 1 : rate());
+        farming=connectFarmingAndMining(module[build.events],module[build.crops],()=>document.hidden ? 1 : rate());
         label();
       }).catch(()=>{ farming=false; label(); });
     }
     function label() {
       if (!build) { button.textContent='Speed · unsupported build'; return; }
-      const status=active ? (farming ? 'active + crops' : 'actions only') : (farming ? 'crops' : 'waiting');
+      const status=farming ? 'farm + ore' : active ? 'actions only' : 'waiting';
       button.textContent='Speed '+formatSpeed(speed)+(speed===1 ? '' : ' · '+status);
     }
     function advance(now) {
@@ -464,7 +474,7 @@
     document.body.append(preview);
     mountTicks(b.style.cssText,[b,preview]);
     function show() {
-      b.textContent = message || 'Edit save · v1.8.3';
+      b.textContent = message || 'Edit save · v1.8.4';
       try {
         if (!message && backupFor(read().save.userId) !== null) { b.remove(); return; }
       } catch {}
