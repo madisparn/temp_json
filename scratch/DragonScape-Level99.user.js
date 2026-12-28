@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         DragonScape local level 99
 // @namespace    https://github.com/madisparn/dragonscape-gameplay
-// @version      1.8.4
+// @version      1.8.5
 // @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
-// @description  Choose local action and farming speed and preview level 99. Add 1 billion gold or raise skills to level 99 in the local browser save after confirmation.
+// @description  Choose local action, farming and exploring speed and preview level 99. Add 1 billion gold or raise skills to level 99 in the local browser save after confirmation.
 // @match        https://dragonscapeidle.com/*
 // @run-at       document-start
 // @inject-into  page
@@ -241,7 +241,7 @@
 
   // The field display and the harvest checks use separate growth calculations.
   // Leave crop definitions, planting timestamps and harvest rewards untouched.
-  function connectFarmingAndMining(events,crops,getSpeed) {
+  function connectSkillModifiers(events,crops,getSpeed) {
     const modifiers=events?.getAggregatedModifiers;
     const growth=crops?.calculateCropGrowth;
     if (typeof modifiers!=='function' || typeof growth!=='function') return false;
@@ -263,6 +263,16 @@
         }
       });
       const speeds=result.skillSpeedMultipliers;
+      // Exploring fixes its duration at the beginning of each survey.
+      // Keep the game's event bonus and let its own duration floor apply.
+      const surveyBase=speeds.exploring;
+      Object.defineProperty(speeds,'exploring',{
+        configurable:true,enumerable:true,
+        get() {
+          const multiplier=getSpeed();
+          return multiplier===1 ? surveyBase : (surveyBase || 1)*multiplier;
+        }
+      });
       const initial=speeds.farming;
       const base=initial || 1;
       let cached;
@@ -316,7 +326,7 @@
     button.style.cssText = style + ';bottom:auto;top:36%;background:#26433f;color:#c0f7df';
     const speeds=[1,1000,100000];
     const formatSpeed=value=>value===100000 ? '100K×' : value+'×';
-    button.title='Action, farming and mining speed · '+speeds.map(formatSpeed).join(' / ');
+    button.title='Action, farming, exploring and mining speed · '+speeds.map(formatSpeed).join(' / ');
     let speed=1, offset=0, last=0, active=false, installed=false;
     // Both individual and bulk achievement claims open modal dialogs.
     // Yield the screen to the game and use normal timing until it closes.
@@ -377,7 +387,7 @@
     });
     observer.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['aria-modal','role']});
     updateModal();
-    let farming=false;
+    let skillsReady=false;
     const entry=Array.from(document.querySelectorAll('script[type="module"][src]')).find(script=>{
       const url=new URL(script.src);
       return url.origin===location.origin && builds[url.pathname];
@@ -387,13 +397,13 @@
     if (build) {
       button.title+=' · '+build.version;
       import(entry.src).then(module=>{
-        farming=connectFarmingAndMining(module[build.events],module[build.crops],()=>document.hidden ? 1 : rate());
+        skillsReady=connectSkillModifiers(module[build.events],module[build.crops],()=>document.hidden ? 1 : rate());
         label();
-      }).catch(()=>{ farming=false; label(); });
+      }).catch(()=>{ skillsReady=false; label(); });
     }
     function label() {
       if (!build) { button.textContent='Speed · unsupported build'; return; }
-      const status=farming ? 'farm + ore' : active ? 'actions only' : 'waiting';
+      const status=skillsReady ? 'farm/ore/explore' : active ? 'actions only' : 'waiting';
       button.textContent='Speed '+formatSpeed(speed)+(speed===1 ? '' : ' · '+status);
     }
     function advance(now) {
@@ -474,7 +484,7 @@
     document.body.append(preview);
     mountTicks(b.style.cssText,[b,preview]);
     function show() {
-      b.textContent = message || 'Edit save · v1.8.4';
+      b.textContent = message || 'Edit save · v1.8.5';
       try {
         if (!message && backupFor(read().save.userId) !== null) { b.remove(); return; }
       } catch {}
