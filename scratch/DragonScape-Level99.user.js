@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DragonScape local level 99
 // @namespace    https://github.com/madisparn/dragonscape-gameplay
-// @version      1.8.5
+// @version      1.8.6
 // @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @description  Choose local action, farming and exploring speed and preview level 99. Add 1 billion gold or raise skills to level 99 in the local browser save after confirmation.
@@ -307,6 +307,11 @@
 
   // Match each supported browser build to its exact scheduler and farm exports.
   const builds = {
+    '/assets/main-CS-sq4qp.js': {
+      version:'2.167.0', events:'dQ', crops:'ck',
+      frame:'()=>{ck.delete(n)&&e(performance.now())}',
+      respawn:'()=>{u({combatState:pn.FIGHTING})}'
+    },
     '/assets/main-DlEr5_3G.js': {
       version:'2.165.2', events:'dN', crops:'cl',
       frame:'()=>{dv.delete(n)&&e(performance.now())}',
@@ -484,7 +489,7 @@
     document.body.append(preview);
     mountTicks(b.style.cssText,[b,preview]);
     function show() {
-      b.textContent = message || 'Edit save · v1.8.5';
+      b.textContent = message || 'Edit save · v1.8.6';
       try {
         if (!message && backupFor(read().save.userId) !== null) { b.remove(); return; }
       } catch {}
