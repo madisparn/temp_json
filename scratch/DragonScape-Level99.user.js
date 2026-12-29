@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DragonScape local level 99
 // @namespace    https://github.com/madisparn/dragonscape-gameplay
-// @version      1.8.7
+// @version      1.8.8
 // @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @description  Choose local action, farming and exploring speed and preview level 99. Add 1 billion gold or raise skills to level 99 in the local browser save after confirmation.
@@ -241,6 +241,48 @@
 
   // The field display and the harvest checks use separate growth calculations.
   // Leave crop definitions, planting timestamps and harvest rewards untouched.
+  function rareFactor(speed) {
+    return speed===100000 ? 5 : speed===1000 ? 2 : 1;
+  }
+  // Capture the original weights once so repeated speed changes cannot compound.
+  function rareTables(data,findBonus) {
+    const rows=new Map();
+    function add(row,key='chance',limit=1) {
+      if (!row || rows.has(row)) return;
+      const desc=Object.getOwnPropertyDescriptor(row,key);
+      if (desc?.writable && Number.isFinite(desc.value) && desc.value>0 && desc.value<=limit)
+        rows.set(row,{key,base:desc.value});
+    }
+    const monsters=[...data.k,...data.aK,...data.aL].flatMap(area=>area.monsters)
+      .concat(data.D.flatMap(dungeon=>dungeon.waves));
+    for (const enemy of monsters) {
+      const table=enemy.lootTable;
+      const drops=table ? [...table.possibleDrops??[],...table.hiddenDrops??[]] : enemy.drops??[];
+      for (const drop of drops) add(drop,'chance',0.01);
+    }
+    for (const table of [...data.T.map(target=>target.dropTable),...data.ay]) {
+      for (const key of ['rareDrops','npcUniqueDrops','areaUniqueDrops'])
+        for (const drop of table[key]??[]) add(drop);
+    }
+    for (const area of data.ar) {
+      const bonus=findBonus(area.id);
+      if (bonus?.rare) add(bonus);
+    }
+    for (const pool of Object.values(data.p)) {
+      if (pool.every(row=>typeof row.chance==='number')) {
+        for (const row of pool) add(row,'chance',0.05);
+      } else {
+        const total=pool.reduce((sum,row)=>sum+row.pool,0);
+        for (const row of pool) if (row.pool/total<0.05) add(row,'pool',total);
+      }
+    }
+    if (!rows.size) throw Error('No supported rare drops');
+    return factor=>{
+      for (const [row,{key,base}] of rows)
+        row[key]=key==='chance' ? Math.min(1,base*factor) : base*factor;
+    };
+  }
+
   function connectSkillModifiers(events,crops,getSpeed) {
     const modifiers=events?.getAggregatedModifiers;
     const growth=crops?.calculateCropGrowth;
@@ -253,6 +295,13 @@
     function withSpeed(...args) {
       const result=modifiers.apply(this,args);
       // The game adds this bonus before rolling the silver/gold split.
+      for (const key of ['clueDropMultiplier','birdNestChanceMultiplier']) {
+        const original=result[key];
+        Object.defineProperty(result,key,{enumerable:true,configurable:true,get(){
+          const factor=rareFactor(getSpeed());
+          return factor===1 ? original : (original??1)*factor;
+        }});
+      }
       const originalBonus=result.preciousNodeChanceBonus;
       Object.defineProperty(result,'preciousNodeChanceBonus',{
         configurable:true,enumerable:true,
@@ -381,7 +430,10 @@
     });
     observer.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['aria-modal','role']});
     updateModal();
-    let skillsReady=false;
+    let skillsReady=false, setRare=null;
+    function syncRare() {
+      if (setRare) setRare(rareFactor(speed));
+    }
     const entry=Array.from(document.querySelectorAll('script[type="module"][src]')).find(script=>{
       const url=new URL(script.src);
       return url.origin===location.origin && url.pathname===build.path;
@@ -391,12 +443,17 @@
       button.title+=' · '+build.version;
       import(entry.src).then(module=>{
         skillsReady=connectSkillModifiers(module[build.events],module[build.crops],()=>document.hidden ? 1 : rate());
+        import(new URL('./gamedata-B3fr-N4x.js',entry.src).href).then(data=>{
+          setRare=rareTables(data,module.ee);
+          syncRare();
+          label();
+        }).catch(()=>{setRare=null;label();});
         label();
       }).catch(()=>{ skillsReady=false; label(); });
     }
     function label() {
       if (!entry) { button.textContent='Speed · unsupported build'; return; }
-      const status=skillsReady ? 'farm/ore/explore' : active ? 'actions only' : 'waiting';
+      const status=setRare && skillsReady ? 'rare '+rareFactor(speed)+'×' : skillsReady ? 'farm/ore/explore' : active ? 'actions only' : 'waiting';
       button.textContent='Speed '+formatSpeed(speed)+(speed===1 ? '' : ' · '+status);
     }
     function advance(now) {
@@ -421,6 +478,7 @@
         Object.defineProperty(performance,'now',{configurable:true,value:stamp});
       } catch {
         speed=1;
+        syncRare();
         button.textContent='Speed unavailable';
         return callback();
       }
@@ -452,11 +510,12 @@
       }
       advance(performance.now());
       speed=speeds[(speeds.indexOf(speed)+1)%speeds.length];
+      syncRare();
       if (speed===1) active=false;
       label();
     };
     document.addEventListener('visibilitychange',()=>{last=performance.now();});
-    window.addEventListener('pagehide',()=>{speed=1; active=false; label();});
+    window.addEventListener('pagehide',()=>{speed=1; syncRare(); active=false; label();});
     label();
     document.body.append(button);
   }
@@ -477,7 +536,7 @@
     document.body.append(preview);
     mountTicks(b.style.cssText,[b,preview]);
     function show() {
-      b.textContent = message || 'Edit save · v1.8.7';
+      b.textContent = message || 'Edit save · v1.8.8';
       try {
         if (!message && backupFor(read().save.userId) !== null) { b.remove(); return; }
       } catch {}
