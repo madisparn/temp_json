@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DragonScape local level 99
 // @namespace    https://github.com/madisparn/dragonscape-gameplay
-// @version      1.8.8
+// @version      1.8.9
 // @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @description  Choose local action, farming and exploring speed and preview level 99. Add 1 billion gold or raise skills to level 99 in the local browser save after confirmation.
@@ -242,7 +242,7 @@
   // The field display and the harvest checks use separate growth calculations.
   // Leave crop definitions, planting timestamps and harvest rewards untouched.
   function rareFactor(speed) {
-    return speed===100000 ? 5 : speed===1000 ? 2 : 1;
+    return speed===100000 ? 1000 : speed===1000 ? 10 : 1;
   }
   // Capture the original weights once so repeated speed changes cannot compound.
   function rareTables(data,findBonus) {
@@ -536,7 +536,7 @@
     document.body.append(preview);
     mountTicks(b.style.cssText,[b,preview]);
     function show() {
-      b.textContent = message || 'Edit save · v1.8.8';
+      b.textContent = message || 'Edit save · v1.8.9';
       try {
         if (!message && backupFor(read().save.userId) !== null) { b.remove(); return; }
       } catch {}
