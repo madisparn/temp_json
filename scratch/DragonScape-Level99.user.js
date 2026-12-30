@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DragonScape local level 99
 // @namespace    https://github.com/madisparn/dragonscape-gameplay
-// @version      1.9.10
+// @version      1.9.11
 // @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @description  Choose local action, farming and exploring speed and preview level 99. Add 1 billion gold or raise skills to level 99 in the local browser save after confirmation.
@@ -270,8 +270,10 @@
   }
 
   function showPreview(requestEdit) {
+    const browsing=typeof requestEdit!=='function';
+    const heading=browsing?'Paused · Saved progress':'Level 99 preview';
     const dialog = document.createElement('dialog');
-    dialog.setAttribute('aria-label','Level 99 preview');
+    dialog.setAttribute('aria-label',heading);
     dialog.style.cssText = 'background:#11232c;color:#f5faf9;width:min(94vw,480px);max-width:96vw;max-height:86dvh;overflow:auto;box-sizing:border-box;border:1px solid #769e9a;border-radius:16px;padding:0;margin:auto;font:14px/1.45 system-ui;text-align:left';
     function add(parent,tag,text,style='') {
       const node = document.createElement(tag);
@@ -281,15 +283,79 @@
       return node;
     }
     const header = add(dialog,'div','','position:sticky;top:0;background:#183642;padding:12px;display:flex;align-items:center;gap:8px');
-    add(header,'strong','Level 99 preview','flex:1;font-size:17px');
+    add(header,'strong',heading,'flex:1;font-size:17px');
     const btn = 'background:#27505b;color:white;border:0;border-radius:8px;padding:10px;font:14px system-ui';
     const refresh = add(header,'button','Refresh',btn);
     const close = add(header,'button','Close',btn);
     refresh.type = close.type = 'button';
     const body = add(dialog,'div','','padding:12px');
-    let updateSync;
+    let updateSync=()=>{},section='Overview';
+    const tabs=[];
+    if (browsing) {
+      const nav=document.createElement('nav');
+      nav.style.cssText='display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:8px 12px';
+      dialog.insertBefore(nav,body);
+      for (const name of ['Overview','Skills','Inventory','Diagnostics']) {
+        const tab=add(nav,'button',name,btn+';min-height:44px');
+        tab.type='button';
+        tab.onclick=()=>{ section=name; render(); dialog.scrollTop=0; };
+        tabs.push(tab);
+      }
+    }
+    function browseSave() {
+      const {save,xp}=read();
+      const state=save.state;
+      const number=n=>Number.isFinite(n)?n.toLocaleString('en-US'):'Unavailable';
+      const row=(name,value,parent=body)=>{
+        const item=add(parent,'div','','display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid #304851;overflow-wrap:anywhere');
+        add(item,'span',name);
+        add(item,'strong',value,'color:#99dfbf;text-align:right');
+      };
+      add(body,'small','Read-only · Refresh reads the latest local save.','color:#ccdade');
+      if (section==='Overview') {
+        row('Gold',number(state.gold));
+        row('Diamonds',number(state.gems));
+        row('Achievement tiers claimed',number(Object.values(state.achievementsClaimed??{}).reduce((n,v)=>Number.isSafeInteger(v)&&v>0?n+v:n,0)));
+        row('Saved XP',number([...skills,'slayer'].reduce((n,key)=>n+(Number.isFinite(xp[key])?xp[key]:0),0)));
+      } else if (section==='Skills') {
+        for (const {skill,level} of projectSkills(xp)) {
+          const label=({hitpoints:'Health',runecrafting:'Spellcrafting'})[skill]??skill[0].toUpperCase()+skill.slice(1);
+          row(label+' · Lv '+level,number(xp[skill]??0)+' XP');
+        }
+        if (Number.isFinite(xp.slayer)) row('Slayer',number(xp.slayer)+' XP');
+      } else {
+        const items=Object.entries(state.inventory??{}).filter(([,n])=>Number.isFinite(n)&&n>0).sort(([a],[b])=>a.localeCompare(b));
+        if (!items.length) { add(body,'p','No item counts available in this save.'); return; }
+        const search=add(body,'input','','display:block;width:100%;box-sizing:border-box;margin:10px 0;padding:10px;font-size:16px');
+        search.type='search';
+        search.placeholder='Find an item';
+        search.setAttribute('aria-label','Find an item');
+        const list=add(body,'div','');
+        const filter=()=>{
+          list.replaceChildren();
+          const query=search.value.trim().toLowerCase();
+          for (const [id,n] of items) {
+            const name=id.replaceAll('_',' ');
+            if (name.toLowerCase().includes(query)) row(name,number(n),list);
+          }
+          if (!list.childElementCount) add(list,'p','No matching items.');
+        };
+        search.oninput=filter;
+        filter();
+      }
+    }
     function render() {
       body.replaceChildren();
+      updateSync=()=>{};
+      for (const tab of tabs) {
+        const selected=tab.textContent===section;
+        tab.setAttribute('aria-pressed',String(selected));
+        tab.style.background=selected?'#347864':'#27505b';
+      }
+      if (browsing && section!=='Diagnostics') {
+        try { browseSave(); } catch { add(body,'p','No readable local character save. Diagnostics are still available.'); }
+        return;
+      }
       const sync=add(body,'div','','background:#183642;border-radius:10px;padding:12px;margin-bottom:10px;user-select:text');
       add(sync,'strong','Cloud saves · since page load','color:#99dfbf');
       const pending=add(sync,'div','');
@@ -347,6 +413,7 @@
       } else {
         add(body,'div','Last reward warning · None logged in this tab','color:#ccdade;margin-bottom:8px');
       }
+      if (browsing) return;
       try {
         const {save,xp,below} = read();
         const rows = projectSkills(xp);
@@ -553,7 +620,12 @@
     };
     info.onclick=()=>expand(card.dataset.dsExpanded!=='true');
     expand(false);
-    card.append(info);
+    const browse=document.createElement('button');
+    browse.type='button';
+    browse.textContent='Browse saved progress';
+    browse.style.cssText='grid-column:1/-1;background:#235475;color:white;border-radius:10px';
+    browse.onclick=()=>showPreview();
+    card.append(info,browse);
     modal.classList.add('ds-clock-notice');
   }
   function clockStyles() {
@@ -746,7 +818,7 @@
     document.body.append(preview);
     mountTicks(b.style.cssText,[b,preview]);
     function show() {
-      b.textContent = message || 'Edit save · v1.9.10';
+      b.textContent = message || 'Edit save · v1.9.11';
       try {
         if (!message && backupFor(read().save.userId) !== null) { b.remove(); return; }
       } catch {}
