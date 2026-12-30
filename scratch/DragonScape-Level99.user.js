@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DragonScape local level 99
 // @namespace    https://github.com/madisparn/dragonscape-gameplay
-// @version      1.9.7
+// @version      1.9.8
 // @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @description  Choose local action, farming and exploring speed and preview level 99. Add 1 billion gold or raise skills to level 99 in the local browser save after confirmation.
@@ -589,33 +589,6 @@
   };
   // The game's conflict review is a separate overlay in 2.168.0.
   const recoverySelector='div.fixed.inset-0[class~="z-[420]"]';
-  function mountRecovery(style) {
-    const review=document.createElement('button');
-    review.type='button';
-    review.id='ds-review-backup';
-    review.textContent='Review backup';
-    review.title='Compare a preserved game backup without restoring it';
-    review.style.cssText=style+';bottom:auto;top:calc(36% + 68px);background:#40365e;color:white';
-    review.onclick=()=>{
-      if (review.disabled || document.querySelector(recoverySelector)) return;
-      review.disabled=true;
-      try {
-        // Same preview action as Settings. The game checks account and availability.
-        window.dispatchEvent(new Event('app:conflict-review'));
-      } catch {
-        review.disabled=false;
-        alert('Could not open the game’s backup review.');
-        return;
-      }
-      window.setTimeout(()=>{
-        review.disabled=false;
-        if (!document.querySelector(recoverySelector))
-          alert('No backup preview opened. If the game is still loading, try again after your character appears. Otherwise there may be no preserved recovery backup for this account on this device. This does not check hourly cloud backups.');
-      },1200);
-    };
-    document.body.append(review);
-    return review;
-  }
   // Keep the offset continuous when returning to 1x, even mid-action.
   function mountTicks(style,controls) {
     const button = document.createElement('button');
@@ -789,10 +762,9 @@
     preview.style.cssText = b.style.cssText + ';bottom:auto;top:36%;transform:translateY(calc(-100% - 6px));background:#235475;color:white';
     preview.onclick = () => showPreview(requestEdit);
     document.body.append(preview);
-    const review=mountRecovery(b.style.cssText);
-    mountTicks(b.style.cssText,[b,preview,review]);
+    mountTicks(b.style.cssText,[b,preview]);
     function show() {
-      b.textContent = message || 'Edit save · v1.9.7';
+      b.textContent = message || 'Edit save · v1.9.8';
       try {
         if (!message && backupFor(read().save.userId) !== null) { b.remove(); return; }
       } catch {}
