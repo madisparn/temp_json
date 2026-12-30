@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DragonScape local level 99
 // @namespace    https://github.com/madisparn/dragonscape-gameplay
-// @version      1.9.6
+// @version      1.9.7
 // @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @description  Choose local action, farming and exploring speed and preview level 99. Add 1 billion gold or raise skills to level 99 in the local browser save after confirmation.
@@ -58,11 +58,33 @@
     if (mode === 'levels' && below.length) return 'Raise '+below.length+' skills to 99 without changing gold';
     throw Error('No eligible change. Refresh the preview.');
   }
+  // Include Slayer only in rollback calculations. Preserve fractional XP.
+  const rollbackSkills=[...skills,'slayer'];
+  function xpReduction(xp,gain) {
+    if (!Number.isSafeInteger(gain) || gain<2) return null;
+    const rows=rollbackSkills.map(skill=>{
+      const before=Object.hasOwn(xp,skill)?xp[skill]:0;
+      return {skill,before,weight:Math.floor(before)};
+    });
+    if (rows.some(r=>!Number.isFinite(r.before)||r.before<0)) return null;
+    const total=rows.reduce((n,r)=>n+r.weight,0);
+    const amount=Math.floor(gain/2);
+    if (!Number.isSafeInteger(total) || gain>Math.round(rows.reduce((n,r)=>n+r.before,0)) || amount>total) return null;
+    let left=amount;
+    for (const row of rows) {
+      const product=BigInt(row.weight)*BigInt(amount);
+      row.cut=Number(product/BigInt(total));
+      row.remainder=Number(product%BigInt(total));
+      left-=row.cut;
+    }
+    for (const row of [...rows].sort((a,b)=>b.remainder-a.remainder).slice(0,left)) row.cut++;
+    return {amount,changes:rows.filter(r=>r.cut).map(({skill,before,cut})=>({skill,before,after:before-cut}))};
+  }
   function apply() {
     const pending = sessionStorage.getItem(request);
     if (!pending) return '';
     sessionStorage.removeItem(request);
-    const {userId,at,mode} = JSON.parse(pending);
+    const {userId,at,mode,gain,signature} = JSON.parse(pending);
     const {raw,save,xp,below} = read();
     if (userId !== save.userId) return 'Cancelled: different local account. Verify your character.';
     const elapsed = Date.now() - at;
@@ -76,7 +98,11 @@
     if (phase !== 'loading' && !earlyBoot) {
       return 'Cancelled: Firefox started the script too late (' + phase + '). Check document-start in Violentmonkey.';
     }
-    const edit = describeEdit(mode,save,below);
+    const reduction=mode==='reduce' ? xpReduction(xp,gain) : null;
+    if (mode==='reduce' && (!reduction || signature!==JSON.stringify(rollbackSkills.map(k=>xp[k]??0))))
+      return 'XP changed. Pause training and review the reduction again.';
+    const edit=reduction ? 'Permanently remove '+reduction.amount.toLocaleString('en-US')+' XP across '+reduction.changes.length+' skills'
+      : describeEdit(mode,save,below);
     if (!confirm(edit+' in this browser save? The game may sync or replace the edit. Your account and leaderboard may be affected.')) return 'Cancelled.';
     // Preserve the first backup even if a cloud sync reverted a previous edit.
     const original = backupFor(save.userId);
@@ -91,11 +117,13 @@
       throw Error('Backup failed or save changed. No edit made.');
     }
     if (mode === 'gold') save.state.gold += goldBonus;
+    else if (reduction) for (const row of reduction.changes) xp[row.skill]=row.after;
     else for (const k of below) xp[k] = target;
     const updated = JSON.stringify(save);
     localStorage.setItem(key,updated);
     if (localStorage.getItem(key) !== updated) throw Error('Could not verify the local change.');
     if (mode === 'gold') return 'Local gold now '+save.state.gold.toLocaleString('en-US')+'. Check after sync.';
+    if (reduction) return 'Removed '+reduction.amount.toLocaleString('en-US')+' local XP. Verify progress.';
     return 'Updated '+below.length+' local skills. Check levels after sync.';
   }
   let message;
@@ -146,13 +174,14 @@
     rewardWarnings.length=Math.min(3,rewardWarnings.length);
   }
   // Page-local observations only. A silent periodic save may produce no signal.
-  const cloud={xpGap:'',retryAt:0,pending:'No status yet',success:'None observed',failure:'None observed'};
+  const cloud={reduction:null,xpGap:'',retryAt:0,pending:'No status yet',success:'None observed',failure:'None observed'};
   const observed=label=>label+' · '+new Date().toLocaleTimeString();
   window.addEventListener('app:cloud-sync-status',event=>{
     const pending=event.detail?.intentUnsynced;
     if (typeof pending!=='boolean') return;
     cloud.pending=observed(pending?'Changes pending':'Pending changes cleared');
     if (!pending) {
+      cloud.reduction=null;
       cloud.xpGap='';
       cloud.retryAt=0;
       cloud.success=observed('Sync confirmed');
@@ -162,6 +191,7 @@
     if (typeof prefix!=='string') return;
     if (prefix==='[Sync] Background cloud save completed.' ||
         prefix==='[Sync] Immediate cloud save successful. New version:') {
+      cloud.reduction=null;
       cloud.xpGap='';
       cloud.retryAt=0;
       cloud.success=observed(prefix.includes('Background')?'Background save':'Immediate save');
@@ -174,6 +204,10 @@
       // Keep the observation tied to this attempt, never to a later local autosave.
       const match=/^\[XpClock\] STUCK: a gain of (\d+) XP is more than a day of credit; save held until an admin raises clockXp$/.exec(message);
       const gain=match ? Number(match[1]) : NaN;
+      cloud.reduction=null;
+      if (Number.isSafeInteger(gain) && gain>=2) {
+        try { cloud.reduction={gain,owner:read().save.userId}; } catch {}
+      }
       cloud.xpGap=Number.isSafeInteger(gain) && gain>0
         ? observed('Blocked save vs cloud XP record · +'+gain.toLocaleString('en-US')+' XP (rounded)')
         : 'XP difference unavailable for this attempt';
@@ -348,6 +382,30 @@
       }
       try {
         const {save,xp,below} = read();
+        const observation=cloud.reduction;
+        const plan=observation?.owner===save.userId && xpReduction(xp,observation.gain);
+        if (plan) {
+          const box=add(body,'details','','margin:12px 0;padding:10px;background:#183642;border-radius:10px');
+          const format=n=>n.toLocaleString('en-US',{maximumFractionDigits:6});
+          add(box,'summary','Review local XP reduction · −'+format(plan.amount)+' XP','color:#ffda8b');
+          add(box,'p','Half the last reported gap, rounded down and split by whole XP in each skill. These are estimated reductions. They do not reconstruct cloud skill values. Levels may drop and the save may still be blocked.');
+          for (const row of plan.changes)
+            add(box,'div',row.skill+' · '+format(row.before)+' → '+format(row.after),'padding:4px 0');
+          add(box,'p','Pause training and close other game tabs first. Your original backup stays intact. The latest pre-edit backup may be replaced.');
+          const reduce=add(box,'button','Reload to confirm XP reduction',btn);
+          reduce.type='button';
+          reduce.onclick=()=>{
+            try {
+              if (cloud.reduction!==observation || read().save.userId!==save.userId)
+                return alert('Account or save warning changed. Refresh the preview.');
+              const signature=JSON.stringify(rollbackSkills.map(k=>xp[k]??0));
+              sessionStorage.setItem(request,JSON.stringify({userId:save.userId,at:Date.now(),mode:'reduce',gain:observation.gain,signature}));
+              location.reload();
+            } catch { alert('Cannot prepare reduction. Check browser storage and refresh.'); }
+          };
+        } else {
+          add(body,'p','XP reduction needs a numeric blocked-save gap for this character. Tap Refresh after a new warning.','color:#ccdade');
+        }
         const rows = projectSkills(xp);
         const sum = field => rows.reduce((total,row)=>total+row[field],0);
         const fmt = n => Math.ceil(n).toLocaleString('en-US');
@@ -734,7 +792,7 @@
     const review=mountRecovery(b.style.cssText);
     mountTicks(b.style.cssText,[b,preview,review]);
     function show() {
-      b.textContent = message || 'Edit save · v1.9.6';
+      b.textContent = message || 'Edit save · v1.9.7';
       try {
         if (!message && backupFor(read().save.userId) !== null) { b.remove(); return; }
       } catch {}
