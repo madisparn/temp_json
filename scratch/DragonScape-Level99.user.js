@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DragonScape local level 99
 // @namespace    https://github.com/madisparn/dragonscape-gameplay
-// @version      1.9.4
+// @version      1.9.5
 // @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @description  Choose local action, farming and exploring speed and preview level 99. Add 1 billion gold or raise skills to level 99 in the local browser save after confirmation.
@@ -421,14 +421,14 @@
       if (desc?.writable && Number.isFinite(desc.value) && desc.value>0 && desc.value<=limit)
         rows.set(row,{key,base:desc.value});
     }
-    const monsters=[...data.k,...data.aK,...data.aL].flatMap(area=>area.monsters)
+    const monsters=[...data.k,...data.aG,...data.aH].flatMap(area=>area.monsters)
       .concat(data.D.flatMap(dungeon=>dungeon.waves));
     for (const enemy of monsters) {
       const table=enemy.lootTable;
       const drops=table ? [...table.possibleDrops??[],...table.hiddenDrops??[]] : enemy.drops??[];
       for (const drop of drops) add(drop,'chance',0.01);
     }
-    for (const table of [...data.T.map(target=>target.dropTable),...data.ay]) {
+    for (const table of [...data.T.map(target=>target.dropTable),...data.as]) {
       for (const key of ['rareDrops','npcUniqueDrops','areaUniqueDrops'])
         for (const drop of table[key]??[]) add(drop);
     }
@@ -524,10 +524,10 @@
 
   // Match only the latest verified game bundle.
   const build = {
-    path:'/assets/main-CS-sq4qp.js',
-    version:'2.167.0', events:'dQ', crops:'ck',
-    frame:'()=>{ck.delete(n)&&e(performance.now())}',
-    respawn:'()=>{u({combatState:pn.FIGHTING})}'
+    path:'/assets/main-BV1ZnTrq.js',
+    version:'2.168.0', events:'e2', crops:'ck',
+    frame:'()=>{qk.delete(n)&&e(performance.now())}',
+    respawn:'()=>{u({combatState:bn.FIGHTING})}'
   };
   // Keep the offset continuous when returning to 1x, even mid-action.
   function mountTicks(style,controls) {
@@ -611,8 +611,8 @@
       button.title+=' · '+build.version;
       import(entry.src).then(module=>{
         skillsReady=connectSkillModifiers(module[build.events],module[build.crops],()=>document.hidden ? 1 : rate());
-        import(new URL('./gamedata-B3fr-N4x.js',entry.src).href).then(data=>{
-          setRare=rareTables(data,module.ee);
+        import(new URL('./gamedata-CTCYkAjC.js',entry.src).href).then(data=>{
+          setRare=rareTables(data,module.eu);
           syncRare();
           label();
         }).catch(()=>{setRare=null;label();});
@@ -704,7 +704,7 @@
     document.body.append(preview);
     mountTicks(b.style.cssText,[b,preview]);
     function show() {
-      b.textContent = message || 'Edit save · v1.9.4';
+      b.textContent = message || 'Edit save · v1.9.5';
       try {
         if (!message && backupFor(read().save.userId) !== null) { b.remove(); return; }
       } catch {}
