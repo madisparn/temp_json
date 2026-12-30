@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DragonScape local level 99
 // @namespace    https://github.com/madisparn/dragonscape-gameplay
-// @version      1.9.2
+// @version      1.9.3
 // @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @description  Choose local action, farming and exploring speed and preview level 99. Add 1 billion gold or raise skills to level 99 in the local browser save after confirmation.
@@ -287,16 +287,44 @@
       const problem=add(sync,'div','');
       const countdown=add(sync,'div','','color:#ffda8b;font-variant-numeric:tabular-nums');
       add(sync,'small','Some saves are silent.','color:#ccdade');
+      const setText=(node,value)=>{
+        if (node.textContent!==value) node.textContent=value;
+      };
       updateSync=()=>{
-        pending.textContent=cloud.pending;
-        confirmation.textContent='Last confirmation · '+cloud.success;
-        problem.textContent='Last problem · '+cloud.failure;
+        setText(pending,cloud.pending);
+        setText(confirmation,'Last confirmation · '+cloud.success);
+        setText(problem,'Last problem · '+cloud.failure);
         const seconds=Math.ceil((cloud.retryAt-Date.now())/1000);
-        countdown.textContent=!cloud.retryAt?'':seconds<=0?'Retry window open · No confirmation observed':
+        setText(countdown,!cloud.retryAt?'':seconds<=0?'Retry window open · No confirmation observed':
           'Retry possible in '+Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0')+
-          ' · Around '+new Date(cloud.retryAt).toLocaleTimeString();
+          ' · Around '+new Date(cloud.retryAt).toLocaleTimeString());
       };
       updateSync();
+      const copy=add(sync,'button','Copy diagnostics',btn+';display:block;margin-top:8px');
+      copy.type='button';
+      const notice=add(sync,'div','','color:#99dfbf');
+      notice.setAttribute('role','status');
+      const snapshot=add(sync,'textarea','','display:none;width:100%;box-sizing:border-box;font:16px system-ui;user-select:text;-webkit-user-select:text');
+      snapshot.setAttribute('aria-label','Diagnostics to copy');
+      snapshot.readOnly=true;
+      snapshot.rows=6;
+      copy.onclick=async()=>{
+        updateSync();
+        const report=[pending.textContent,confirmation.textContent,problem.textContent,countdown.textContent,
+          ...rewardWarnings.map(w=>w.title+'\n'+w.body)].filter(Boolean).join('\n');
+        snapshot.style.display='none';
+        notice.textContent='';
+        try {
+          await navigator.clipboard.writeText(report);
+          notice.textContent='Diagnostics copied';
+        } catch {
+          snapshot.value=report;
+          snapshot.style.display='block';
+          notice.textContent='Long-press the text and choose Copy.';
+          snapshot.focus();
+          snapshot.select();
+        }
+      };
       if (rewardWarnings.length) {
         const panel=add(body,'div','','background:#183642;border-radius:10px;padding:12px;margin-bottom:12px;overflow-wrap:anywhere;user-select:text');
         rewardWarnings.forEach(({title,body:text},index)=>{
@@ -359,7 +387,12 @@
     render();
     document.body.append(dialog);
     dialog.showModal();
-    const timer=setInterval(()=>updateSync(),1000);
+    const timer=setInterval(()=>{
+      const selection=window.getSelection?.();
+      if (selection && !selection.isCollapsed && dialog.contains(selection.anchorNode)) return;
+      if (document.activeElement?.tagName==='TEXTAREA') return;
+      updateSync();
+    },1000);
     dialog.onclose=()=>{ clearInterval(timer); dialog.remove(); };
   }
 
@@ -660,7 +693,7 @@
     document.body.append(preview);
     mountTicks(b.style.cssText,[b,preview]);
     function show() {
-      b.textContent = message || 'Edit save · v1.9.2';
+      b.textContent = message || 'Edit save · v1.9.3';
       try {
         if (!message && backupFor(read().save.userId) !== null) { b.remove(); return; }
       } catch {}
