@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DragonScape local level 99
 // @namespace    https://github.com/madisparn/dragonscape-gameplay
-// @version      1.9.0
+// @version      1.9.1
 // @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @description  Choose local action, farming and exploring speed and preview level 99. Add 1 billion gold or raise skills to level 99 in the local browser save after confirmation.
@@ -145,6 +145,47 @@
     rewardWarnings.unshift({title,body:lines.join('\n')});
     rewardWarnings.length=Math.min(3,rewardWarnings.length);
   }
+  // Page-local observations only. A silent periodic save may produce no signal.
+  const cloud={pending:'No status yet',success:'None observed',failure:'None observed'};
+  const observed=label=>label+' · '+new Date().toLocaleTimeString();
+  window.addEventListener('app:cloud-sync-status',event=>{
+    const pending=event.detail?.intentUnsynced;
+    if (typeof pending!=='boolean') return;
+    cloud.pending=observed(pending?'Changes pending':'Pending changes cleared');
+    if (!pending) cloud.success=observed('Sync confirmed');
+  });
+  function cloudMessage(prefix,error) {
+    if (typeof prefix!=='string') return;
+    if (prefix==='[Sync] Background cloud save completed.' ||
+        prefix==='[Sync] Immediate cloud save successful. New version:') {
+      cloud.success=observed(prefix.includes('Background')?'Background save':'Immediate save');
+      return;
+    }
+    const reason=prefix.startsWith('[CloudSave] Firestore refused the save.')?'Save refused until reload':
+      prefix.startsWith('[CloudSave] CURSOR CONFLICT:')?'Save cursor conflict':
+      prefix.startsWith('[CloudSave] CONFLICT:')?'Cloud state conflict':
+      prefix.startsWith('[CloudSave] LEASE FENCE:')?'Session ownership conflict':
+      prefix.startsWith('[CloudSave] REFUSED:')?'Save refused':
+      prefix.startsWith('[CloudSave] save threw for users/')?'Cloud save error':
+      prefix.startsWith('[CloudSave] ') && /\(retry in \d+ s\)$/.test(prefix)?'Save delayed '+prefix.slice(prefix.lastIndexOf('(')):
+      prefix==='Periodic cloud save failed:'?'Periodic save failed':
+      prefix==='[Sync] Immediate cloud save failed:'?'Immediate save failed':
+      prefix==='[Sync] Background cloud save failed:'?'Background save failed':'';
+    if (!reason) return;
+    const code=typeof error?.code==='string'?error.code.replace(/^firestore\//,''):'';
+    const safe=/^(permission-denied|unavailable|deadline-exceeded|aborted|unauthenticated|resource-exhausted|internal|cancelled)$/.test(code);
+    cloud.failure=observed(reason+(safe?' · '+code:''));
+  }
+  for (const method of ['log','error']) {
+    try {
+      const original=console[method];
+      if (typeof original!=='function') continue;
+      console[method]=function(...args) {
+        try { cloudMessage(args[0],args[1]); } catch {}
+        return Reflect.apply(original,console,args);
+      };
+    } catch {}
+  }
   function watchRewardWarnings() {
     const warn=console.warn;
     const known=new Set(['not-found','failed-precondition','permission-denied',
@@ -155,6 +196,7 @@
     console.warn=function(...args) {
       try {
         const [prefix,error]=args;
+        cloudMessage(prefix,error);
         const kind=prefix==='[GameReward] claim failed, will retry:' ? 'Reward request' :
           prefix==='[Inbox] reclaim receipt not stamped:' ? 'Inbox receipt' : '';
         if (kind) {
@@ -220,6 +262,12 @@
     const body = add(dialog,'div','','padding:12px');
     function render() {
       body.replaceChildren();
+      const sync=add(body,'div','','background:#183642;border-radius:10px;padding:12px;margin-bottom:10px;user-select:text');
+      add(sync,'strong','Cloud saves · since page load','color:#99dfbf');
+      add(sync,'div',cloud.pending);
+      add(sync,'div','Last confirmation · '+cloud.success);
+      add(sync,'div','Last problem · '+cloud.failure);
+      add(sync,'small','Some saves are silent. Refresh to update this view.','color:#ccdade');
       if (rewardWarnings.length) {
         const panel=add(body,'div','','background:#183642;border-radius:10px;padding:12px;margin-bottom:12px;overflow-wrap:anywhere;user-select:text');
         rewardWarnings.forEach(({title,body:text},index)=>{
@@ -581,7 +629,7 @@
     document.body.append(preview);
     mountTicks(b.style.cssText,[b,preview]);
     function show() {
-      b.textContent = message || 'Edit save · v1.9.0';
+      b.textContent = message || 'Edit save · v1.9.1';
       try {
         if (!message && backupFor(read().save.userId) !== null) { b.remove(); return; }
       } catch {}
