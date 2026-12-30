@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DragonScape local level 99
 // @namespace    https://github.com/madisparn/dragonscape-gameplay
-// @version      1.9.3
+// @version      1.9.4
 // @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @description  Choose local action, farming and exploring speed and preview level 99. Add 1 billion gold or raise skills to level 99 in the local browser save after confirmation.
@@ -146,13 +146,14 @@
     rewardWarnings.length=Math.min(3,rewardWarnings.length);
   }
   // Page-local observations only. A silent periodic save may produce no signal.
-  const cloud={retryAt:0,pending:'No status yet',success:'None observed',failure:'None observed'};
+  const cloud={xpGap:'',retryAt:0,pending:'No status yet',success:'None observed',failure:'None observed'};
   const observed=label=>label+' · '+new Date().toLocaleTimeString();
   window.addEventListener('app:cloud-sync-status',event=>{
     const pending=event.detail?.intentUnsynced;
     if (typeof pending!=='boolean') return;
     cloud.pending=observed(pending?'Changes pending':'Pending changes cleared');
     if (!pending) {
+      cloud.xpGap='';
       cloud.retryAt=0;
       cloud.success=observed('Sync confirmed');
     }
@@ -161,6 +162,7 @@
     if (typeof prefix!=='string') return;
     if (prefix==='[Sync] Background cloud save completed.' ||
         prefix==='[Sync] Immediate cloud save successful. New version:') {
+      cloud.xpGap='';
       cloud.retryAt=0;
       cloud.success=observed(prefix.includes('Background')?'Background save':'Immediate save');
       return;
@@ -168,6 +170,13 @@
     const hold=/^\[CloudSave\] (.+) \(retry in (\d{1,3}) s\)$/.exec(prefix);
     if (hold) {
       const message=hold[1];
+      // The game rounds attempted total XP minus the cloud's clockXp.
+      // Keep the observation tied to this attempt, never to a later local autosave.
+      const match=/^\[XpClock\] STUCK: a gain of (\d+) XP is more than a day of credit; save held until an admin raises clockXp$/.exec(message);
+      const gain=match ? Number(match[1]) : NaN;
+      cloud.xpGap=Number.isSafeInteger(gain) && gain>0
+        ? observed('Blocked save vs cloud XP record · +'+gain.toLocaleString('en-US')+' XP (rounded)')
+        : 'XP difference unavailable for this attempt';
       const detail=message.startsWith('[XpClock] no server time')?'Server time unavailable for XP check':
         message.startsWith('[XpClock] STUCK:')?'XP gain exceeds one day of credit. Game reports admin action required.':
         message.startsWith('[XpClock] this gain needs the clock at ')?'XP gain is ahead of server time':
@@ -285,6 +294,7 @@
       const pending=add(sync,'div','');
       const confirmation=add(sync,'div','');
       const problem=add(sync,'div','');
+      const gap=add(sync,'div','','color:#ffda8b;font-weight:600;overflow-wrap:anywhere');
       const countdown=add(sync,'div','','color:#ffda8b;font-variant-numeric:tabular-nums');
       add(sync,'small','Some saves are silent.','color:#ccdade');
       const setText=(node,value)=>{
@@ -294,6 +304,7 @@
         setText(pending,cloud.pending);
         setText(confirmation,'Last confirmation · '+cloud.success);
         setText(problem,'Last problem · '+cloud.failure);
+        setText(gap,cloud.xpGap);
         const seconds=Math.ceil((cloud.retryAt-Date.now())/1000);
         setText(countdown,!cloud.retryAt?'':seconds<=0?'Retry window open · No confirmation observed':
           'Retry possible in '+Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0')+
@@ -310,7 +321,7 @@
       snapshot.rows=6;
       copy.onclick=async()=>{
         updateSync();
-        const report=[pending.textContent,confirmation.textContent,problem.textContent,countdown.textContent,
+        const report=[pending.textContent,confirmation.textContent,problem.textContent,gap.textContent,countdown.textContent,
           ...rewardWarnings.map(w=>w.title+'\n'+w.body)].filter(Boolean).join('\n');
         snapshot.style.display='none';
         notice.textContent='';
@@ -693,7 +704,7 @@
     document.body.append(preview);
     mountTicks(b.style.cssText,[b,preview]);
     function show() {
-      b.textContent = message || 'Edit save · v1.9.3';
+      b.textContent = message || 'Edit save · v1.9.4';
       try {
         if (!message && backupFor(read().save.userId) !== null) { b.remove(); return; }
       } catch {}
