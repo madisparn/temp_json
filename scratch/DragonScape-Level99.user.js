@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DragonScape local level 99
 // @namespace    https://github.com/madisparn/dragonscape-gameplay
-// @version      1.9.1
+// @version      1.9.2
 // @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @description  Choose local action, farming and exploring speed and preview level 99. Add 1 billion gold or raise skills to level 99 in the local browser save after confirmation.
@@ -146,19 +146,36 @@
     rewardWarnings.length=Math.min(3,rewardWarnings.length);
   }
   // Page-local observations only. A silent periodic save may produce no signal.
-  const cloud={pending:'No status yet',success:'None observed',failure:'None observed'};
+  const cloud={retryAt:0,pending:'No status yet',success:'None observed',failure:'None observed'};
   const observed=label=>label+' · '+new Date().toLocaleTimeString();
   window.addEventListener('app:cloud-sync-status',event=>{
     const pending=event.detail?.intentUnsynced;
     if (typeof pending!=='boolean') return;
     cloud.pending=observed(pending?'Changes pending':'Pending changes cleared');
-    if (!pending) cloud.success=observed('Sync confirmed');
+    if (!pending) {
+      cloud.retryAt=0;
+      cloud.success=observed('Sync confirmed');
+    }
   });
   function cloudMessage(prefix,error) {
     if (typeof prefix!=='string') return;
     if (prefix==='[Sync] Background cloud save completed.' ||
         prefix==='[Sync] Immediate cloud save successful. New version:') {
+      cloud.retryAt=0;
       cloud.success=observed(prefix.includes('Background')?'Background save':'Immediate save');
+      return;
+    }
+    const hold=/^\[CloudSave\] (.+) \(retry in (\d{1,3}) s\)$/.exec(prefix);
+    if (hold) {
+      const message=hold[1];
+      const detail=message.startsWith('[XpClock] no server time')?'Server time unavailable for XP check':
+        message.startsWith('[XpClock] STUCK:')?'XP gain exceeds one day of credit. Game reports admin action required.':
+        message.startsWith('[XpClock] this gain needs the clock at ')?'XP gain is ahead of server time':
+        message.startsWith('[GemCap] cap unreadable')?'Could not read the diamond limit':
+        /^\[GemCap\] \d+ gems pass the cap/.test(message)?'Diamond balance exceeds the limit':
+        'Unrecognized save hold';
+      cloud.retryAt=Date.now()+Number(hold[2])*1000;
+      cloud.failure=observed('Save delayed · '+detail+' ('+hold[2]+' s)');
       return;
     }
     const reason=prefix.startsWith('[CloudSave] Firestore refused the save.')?'Save refused until reload':
@@ -167,7 +184,7 @@
       prefix.startsWith('[CloudSave] LEASE FENCE:')?'Session ownership conflict':
       prefix.startsWith('[CloudSave] REFUSED:')?'Save refused':
       prefix.startsWith('[CloudSave] save threw for users/')?'Cloud save error':
-      prefix.startsWith('[CloudSave] ') && /\(retry in \d+ s\)$/.test(prefix)?'Save delayed '+prefix.slice(prefix.lastIndexOf('(')):
+
       prefix==='Periodic cloud save failed:'?'Periodic save failed':
       prefix==='[Sync] Immediate cloud save failed:'?'Immediate save failed':
       prefix==='[Sync] Background cloud save failed:'?'Background save failed':'';
@@ -260,14 +277,26 @@
     const close = add(header,'button','Close',btn);
     refresh.type = close.type = 'button';
     const body = add(dialog,'div','','padding:12px');
+    let updateSync;
     function render() {
       body.replaceChildren();
       const sync=add(body,'div','','background:#183642;border-radius:10px;padding:12px;margin-bottom:10px;user-select:text');
       add(sync,'strong','Cloud saves · since page load','color:#99dfbf');
-      add(sync,'div',cloud.pending);
-      add(sync,'div','Last confirmation · '+cloud.success);
-      add(sync,'div','Last problem · '+cloud.failure);
-      add(sync,'small','Some saves are silent. Refresh to update this view.','color:#ccdade');
+      const pending=add(sync,'div','');
+      const confirmation=add(sync,'div','');
+      const problem=add(sync,'div','');
+      const countdown=add(sync,'div','','color:#ffda8b;font-variant-numeric:tabular-nums');
+      add(sync,'small','Some saves are silent.','color:#ccdade');
+      updateSync=()=>{
+        pending.textContent=cloud.pending;
+        confirmation.textContent='Last confirmation · '+cloud.success;
+        problem.textContent='Last problem · '+cloud.failure;
+        const seconds=Math.ceil((cloud.retryAt-Date.now())/1000);
+        countdown.textContent=!cloud.retryAt?'':seconds<=0?'Retry window open · No confirmation observed':
+          'Retry possible in '+Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0')+
+          ' · Around '+new Date(cloud.retryAt).toLocaleTimeString();
+      };
+      updateSync();
       if (rewardWarnings.length) {
         const panel=add(body,'div','','background:#183642;border-radius:10px;padding:12px;margin-bottom:12px;overflow-wrap:anywhere;user-select:text');
         rewardWarnings.forEach(({title,body:text},index)=>{
@@ -326,10 +355,12 @@
     }
     refresh.onclick = render;
     close.onclick = () => dialog.close();
-    dialog.onclose = () => dialog.remove();
+
     render();
     document.body.append(dialog);
     dialog.showModal();
+    const timer=setInterval(()=>updateSync(),1000);
+    dialog.onclose=()=>{ clearInterval(timer); dialog.remove(); };
   }
 
   // The field display and the harvest checks use separate growth calculations.
@@ -629,7 +660,7 @@
     document.body.append(preview);
     mountTicks(b.style.cssText,[b,preview]);
     function show() {
-      b.textContent = message || 'Edit save · v1.9.1';
+      b.textContent = message || 'Edit save · v1.9.2';
       try {
         if (!message && backupFor(read().save.userId) !== null) { b.remove(); return; }
       } catch {}
