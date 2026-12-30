@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DragonScape local level 99
 // @namespace    https://github.com/madisparn/dragonscape-gameplay
-// @version      1.9.9
+// @version      1.9.10
 // @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @description  Choose local action, farming and exploring speed and preview level 99. Add 1 billion gold or raise skills to level 99 in the local browser save after confirmation.
@@ -532,6 +532,43 @@
   };
   // The game's conflict review is a separate overlay in 2.168.0.
   const recoverySelector='div.fixed.inset-0[class~="z-[420]"]';
+  // Restyle the clock notice only. Keep the modal input barrier and native reload action.
+  const pauseSelector='[role="alertdialog"][aria-modal="true"][class~="z-[600]"]';
+  function compactClockNotice() {
+    const modal=document.querySelector(pauseSelector);
+    const card=modal?.firstElementChild;
+    const title=card?.querySelector('h2');
+    const message=card?.querySelector('p');
+    const reload=card?.querySelector('button');
+    if (!title || !message || !reload || !/^Game paused: your clock is running fast$/i.test(title.textContent.trim())) return;
+    if (card.querySelector('.ds-clock-info')) return;
+    const info=document.createElement('button');
+    info.type='button';
+    info.className='ds-clock-info';
+    const wait=message.textContent.match(/\b\d+\s*min\b/i);
+    const expand=open=>{
+      card.dataset.dsExpanded=String(open);
+      info.setAttribute('aria-expanded',String(open));
+      info.textContent=open?'Hide details':'Paused'+(wait?' · ~'+wait[0]:'')+' ▴';
+    };
+    info.onclick=()=>expand(card.dataset.dsExpanded!=='true');
+    expand(false);
+    card.append(info);
+    modal.classList.add('ds-clock-notice');
+  }
+  function clockStyles() {
+    const style=document.createElement('style');
+    style.textContent=`
+      .ds-clock-notice {background:transparent!important;align-items:flex-end!important;padding:8px 8px max(8px,env(safe-area-inset-bottom))!important}
+      .ds-clock-notice > div {display:grid;grid-template-columns:1fr 1fr;gap:8px;max-width:480px!important;padding:8px!important;box-shadow:0 2px 12px #0006!important;max-height:92vh;overflow:auto}
+      .ds-clock-notice > div > :not(h2,p,button) {display:none!important}
+      .ds-clock-notice > div > :is(h2,p) {grid-column:1/-1;margin:0!important;font-size:14px!important}
+      .ds-clock-notice [data-ds-expanded="false"] > :is(h2,p) {display:none!important}
+      .ds-clock-notice > div > button {margin:0!important;padding:8px 4px!important;min-height:44px;font:600 14px system-ui!important}
+      .ds-clock-info {background:#433922;color:#ffe096;border-radius:10px}
+    `;
+    document.head.append(style);
+  }
   // Keep the offset continuous when returning to 1x, even mid-action.
   function mountTicks(style,controls) {
     const button = document.createElement('button');
@@ -544,7 +581,7 @@
     let speed=1, offset=0, last=0, active=false, installed=false;
     // Both individual and bulk achievement claims open modal dialogs.
     // Yield the screen to the game and use normal timing until it closes.
-    const modalSelector='[role="dialog"][aria-modal="true"],'+recoverySelector;
+    const modalSelector='[role="dialog"][aria-modal="true"],'+recoverySelector+','+pauseSelector;
     let modal=false;
     const rate=()=>modal ? 1 : speed;
     const visibilityKey='ds-controls-collapsed-v1';
@@ -582,6 +619,7 @@
     displayControls();
     document.body.append(toggle);
     function updateModal() {
+      compactClockNotice();
       const open=!!document.querySelector(modalSelector);
       if (open===modal) return;
       last=performance.now();
@@ -693,6 +731,7 @@
 
   function mount() {
     if (document.getElementById('ds-controls-toggle')) return;
+    clockStyles();
     const b = document.createElement('button');
     b.id = 'ds-99';
     b.type = 'button';
@@ -707,7 +746,7 @@
     document.body.append(preview);
     mountTicks(b.style.cssText,[b,preview]);
     function show() {
-      b.textContent = message || 'Edit save · v1.9.9';
+      b.textContent = message || 'Edit save · v1.9.10';
       try {
         if (!message && backupFor(read().save.userId) !== null) { b.remove(); return; }
       } catch {}
