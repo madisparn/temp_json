@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DragonScape local level 99
 // @namespace    https://github.com/madisparn/dragonscape-gameplay
-// @version      1.8.9
+// @version      1.9.0
 // @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @description  Choose local action, farming and exploring speed and preview level 99. Add 1 billion gold or raise skills to level 99 in the local browser save after confirmation.
@@ -106,8 +106,45 @@
     const {save} = read();
     openingGold = {owner:save.userId,value:save.state.gold};
   } catch {}
-  // Keep only a known error category in memory. Never retain the error object.
-  let lastRewardWarning='';
+  // Keep short, filtered diagnostics in memory only. Do not retain response objects.
+  const rewardWarnings=[];
+  function warningText(value) {
+    if (typeof value!=='string') return '';
+    const text=value.slice(0,1200).replace(/\s+/g,' ').trim();
+    if (/[{}[\]@]|https?:|[\\/]|(?:\b(?:uid|email|bearer|password|token|secret|authorization|cookie|session|userId|accountId|playerId|apiKey)\b)|[\w-]{24,}|\d{9,}/i.test(text))
+      return '[private or structured text hidden]';
+    return text.slice(0,240);
+  }
+  function recordReward(kind,code,error) {
+    const lines=[];
+    const message=warningText(error?.message ?? error);
+    if (message) lines.push('Message · '+message);
+    const details=error?.details;
+    const status=error?.httpStatus ?? error?.response?.status ?? error?.status ?? details?.httpStatus;
+    if (Number.isInteger(status) && status>=100 && status<=599) lines.push('HTTP status · '+status);
+    if (typeof details==='string' && warningText(details)!==message && details.trim())
+      lines.push('Details · '+warningText(details));
+    if (details && typeof details==='object') {
+      for (const [field,label] of Object.entries({
+        reason:'Reason',code:'Detail code',status:'Status',message:'Detail message',
+        errorCode:'Error code',cause:'Cause',description:'Description'
+      })) {
+        const value=warningText(details[field]);
+        if (value && value!==message) lines.push(label+' · '+value);
+      }
+      if (typeof details.retryable==='boolean') lines.push('Retryable · '+(details.retryable?'yes':'no'));
+      for (const [field,unit] of [['retryAfterMs','ms'],['retryAfterSeconds','s']]) {
+        const delay=details[field];
+        if (Number.isFinite(delay) && delay>=0 && delay<=86400000)
+          lines.push('Retry after · '+delay+' '+unit);
+      }
+    }
+    if (!lines.length || (lines.length===1 && message.toLowerCase()===code))
+      lines.push('No further error details available.');
+    const title=kind+' · '+code+' · '+new Date().toLocaleTimeString();
+    rewardWarnings.unshift({title,body:lines.join('\n')});
+    rewardWarnings.length=Math.min(3,rewardWarnings.length);
+  }
   function watchRewardWarnings() {
     const warn=console.warn;
     const known=new Set(['not-found','failed-precondition','permission-denied',
@@ -122,7 +159,7 @@
           prefix==='[Inbox] reclaim receipt not stamped:' ? 'Inbox receipt' : '';
         if (kind) {
           const code=typeof error?.code==='string' ? error.code.replace(/^(functions|firestore)\//,'') : '';
-          lastRewardWarning=kind+' · '+(known.has(code)?code:'unspecified')+' · '+new Date().toLocaleTimeString();
+          recordReward(kind,known.has(code)?code:'unspecified',error);
         }
       } catch {}
       return Reflect.apply(warn,console,args);
@@ -183,6 +220,16 @@
     const body = add(dialog,'div','','padding:12px');
     function render() {
       body.replaceChildren();
+      if (rewardWarnings.length) {
+        const panel=add(body,'div','','background:#183642;border-radius:10px;padding:12px;margin-bottom:12px;overflow-wrap:anywhere;user-select:text');
+        rewardWarnings.forEach(({title,body:text},index)=>{
+          const block=index ? add(panel,'details','','margin-top:10px') : panel;
+          add(block,index?'summary':'strong',index?title:'Last reward warning · '+title,'color:#ffda8b');
+          add(block,'div',text,'white-space:pre-wrap;margin-top:6px');
+        });
+      } else {
+        add(body,'div','Last reward warning · None logged in this tab','color:#ccdade;margin-bottom:8px');
+      }
       try {
         const {save,xp,below} = read();
         const rows = projectSkills(xp);
@@ -190,8 +237,6 @@
         const fmt = n => Math.ceil(n).toLocaleString('en-US');
         add(body,'div','Total level  '+fmt(sum('level'))+' → '+fmt(sum('projected')),'font-size:20px;color:#99dfbf;font-weight:700');
         add(body,'div',fmt(sum('gap'))+' XP needed · '+rows.filter(r=>r.gap>0).length+' skills below 99','color:#ffda8b');
-        add(body,'div','Last reward warning · '+(lastRewardWarning || 'None logged in this tab'),
-          'margin-top:10px;color:#ffda8b;overflow-wrap:anywhere');
         if (localSaveFailing)
           add(body,'p','The game reports a local save failure. Check browser storage before claiming rewards.','color:#ffb6a3');
         const claims=Object.values(save.state.achievementsClaimed ?? {}).reduce(
@@ -536,7 +581,7 @@
     document.body.append(preview);
     mountTicks(b.style.cssText,[b,preview]);
     function show() {
-      b.textContent = message || 'Edit save · v1.8.9';
+      b.textContent = message || 'Edit save · v1.9.0';
       try {
         if (!message && backupFor(read().save.userId) !== null) { b.remove(); return; }
       } catch {}
