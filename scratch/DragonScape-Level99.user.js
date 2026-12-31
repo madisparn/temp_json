@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DragonScape local level 99
 // @namespace    https://github.com/madisparn/dragonscape-gameplay
-// @version      1.9.11
+// @version      1.9.12
 // @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @description  Choose local action, farming and exploring speed and preview level 99. Add 1 billion gold or raise skills to level 99 in the local browser save after confirmation.
@@ -108,7 +108,44 @@
     openingGold = {owner:save.userId,value:save.state.gold};
   } catch {}
   // Keep short, filtered diagnostics in memory only. Do not retain response objects.
+  const pauseSelector='[role="alertdialog"][aria-modal="true"][class~="z-[600]"]';
+  const cloudReports=[];
   const rewardWarnings=[];
+  const pauseClicks=[];
+  let reportSequence=0;
+  const knownErrorCodes=new Set(['not-found','failed-precondition','permission-denied',
+    'unauthenticated','deadline-exceeded','unavailable','resource-exhausted',
+    'internal','unknown','aborted','cancelled','invalid-argument','already-exists',
+    'out-of-range','unimplemented','data-loss']);
+
+  function reportedCode(error) {
+    if (typeof error?.code!=='string') return '';
+    const code=error.code.replace(/^(functions|firestore)\//,'');
+    return knownErrorCodes.has(code)?code:'';
+  }
+
+  function recordReport(history,limit,label,lines) {
+    const pauseVisible=!!document.querySelector(pauseSelector);
+    const time=new Date().toLocaleTimeString(undefined,{
+      hour:'numeric',minute:'2-digit',second:'2-digit',fractionalSecondDigits:3
+    });
+    const title=time+' · '+label;
+    const context=pauseVisible?'Pause screen present':'Pause screen not detected';
+    history.unshift({order:++reportSequence,title,context,body:lines.join('\n')});
+    if (history.length>limit) history.pop();
+  }
+
+  function recentReports() {
+    return [...cloudReports,...rewardWarnings,...pauseClicks].sort((a,b)=>b.order-a.order);
+  }
+
+  window.addEventListener('click',event=>{
+    if (event.isTrusted && event.target?.closest?.(pauseSelector)) {
+      const kind=event.target.closest('button')?'Pause control clicked':'Pause screen clicked';
+      recordReport(pauseClicks,6,kind,['Manual input observed in the pause dialog']);
+    }
+  },{capture:true,passive:true});
+
   function warningText(value) {
     if (typeof value!=='string') return '';
     const text=value.slice(0,1200).replace(/\s+/g,' ').trim();
@@ -116,13 +153,14 @@
       return '[private or structured text hidden]';
     return text.slice(0,240);
   }
-  function recordReward(kind,code,error) {
+  function errorDetails(error,code) {
     const lines=[];
+    const details=error?.details;
+    const status=[error?.response?.status,error?.httpStatus,details?.httpStatus,error?.status]
+      .find(value=>Number.isInteger(value) && value>=100 && value<=599);
+    if (status!==undefined) lines.push('Reported HTTP status · '+status);
     const message=warningText(error?.message ?? error);
     if (message) lines.push('Message · '+message);
-    const details=error?.details;
-    const status=error?.httpStatus ?? error?.response?.status ?? error?.status ?? details?.httpStatus;
-    if (Number.isInteger(status) && status>=100 && status<=599) lines.push('HTTP status · '+status);
     if (typeof details==='string' && warningText(details)!==message && details.trim())
       lines.push('Details · '+warningText(details));
     if (details && typeof details==='object') {
@@ -142,9 +180,7 @@
     }
     if (!lines.length || (lines.length===1 && message.toLowerCase()===code))
       lines.push('No further error details available.');
-    const title=kind+' · '+code+' · '+new Date().toLocaleTimeString();
-    rewardWarnings.unshift({title,body:lines.join('\n')});
-    rewardWarnings.length=Math.min(3,rewardWarnings.length);
+    return lines;
   }
   // Page-local observations only. A silent periodic save may produce no signal.
   const cloud={xpGap:'',retryAt:0,pending:'No status yet',success:'None observed',failure:'None observed'};
@@ -152,7 +188,9 @@
   window.addEventListener('app:cloud-sync-status',event=>{
     const pending=event.detail?.intentUnsynced;
     if (typeof pending!=='boolean') return;
-    cloud.pending=observed(pending?'Changes pending':'Pending changes cleared');
+    const status=pending?'Changes pending':'Pending changes cleared';
+    cloud.pending=observed(status);
+    recordReport(cloudReports,8,'Sync status · '+status,['Game status event']);
     if (!pending) {
       cloud.xpGap='';
       cloud.retryAt=0;
@@ -165,7 +203,9 @@
         prefix==='[Sync] Immediate cloud save successful. New version:') {
       cloud.xpGap='';
       cloud.retryAt=0;
-      cloud.success=observed(prefix.includes('Background')?'Background save':'Immediate save');
+      const label=prefix.includes('Background')?'Background save':'Immediate save';
+      cloud.success=observed(label);
+      recordReport(cloudReports,8,label+' completed',['Save completion reported by the game']);
       return;
     }
     const hold=/^\[CloudSave\] (.+) \(retry in (\d{1,3}) s\)$/.exec(prefix);
@@ -186,6 +226,9 @@
         'Unrecognized save hold';
       cloud.retryAt=Date.now()+Number(hold[2])*1000;
       cloud.failure=observed('Save delayed · '+detail+' ('+hold[2]+' s)');
+      recordReport(cloudReports,8,'Cloud save held',[
+        'Game save warning',detail,'Retry interval · '+hold[2]+' s',cloud.xpGap
+      ]);
       return;
     }
     const reason=prefix.startsWith('[CloudSave] Firestore refused the save.')?'Save refused until reload':
@@ -199,42 +242,30 @@
       prefix==='[Sync] Immediate cloud save failed:'?'Immediate save failed':
       prefix==='[Sync] Background cloud save failed:'?'Background save failed':'';
     if (!reason) return;
-    const code=typeof error?.code==='string'?error.code.replace(/^firestore\//,''):'';
-    const safe=/^(permission-denied|unavailable|deadline-exceeded|aborted|unauthenticated|resource-exhausted|internal|cancelled)$/.test(code);
-    cloud.failure=observed(reason+(safe?' · '+code:''));
+    const code=reportedCode(error);
+    const label=reason+(code?' · '+code:'');
+    cloud.failure=observed(label);
+    recordReport(cloudReports,8,label,errorDetails(error,code));
   }
-  for (const method of ['log','error']) {
+  for (const method of ['log','error','warn']) {
     try {
       const original=console[method];
       if (typeof original!=='function') continue;
       console[method]=function(...args) {
-        try { cloudMessage(args[0],args[1]); } catch {}
+        try {
+          const [prefix,error]=args;
+          cloudMessage(prefix,error);
+          const kind=prefix==='[GameReward] claim failed, will retry:' ? 'Reward request' :
+            prefix==='[Inbox] reclaim receipt not stamped:' ? 'Inbox receipt' : '';
+          if (method==='warn' && kind) {
+            const code=reportedCode(error)||'unspecified';
+            recordReport(rewardWarnings,3,kind+' · '+code,errorDetails(error,code));
+          }
+        } catch {}
         return Reflect.apply(original,console,args);
       };
     } catch {}
   }
-  function watchRewardWarnings() {
-    const warn=console.warn;
-    const known=new Set(['not-found','failed-precondition','permission-denied',
-      'unauthenticated','deadline-exceeded','unavailable','resource-exhausted',
-      'internal','unknown','aborted','cancelled','invalid-argument','already-exists',
-      'out-of-range','unimplemented','data-loss']);
-    if (typeof warn!=='function') return;
-    console.warn=function(...args) {
-      try {
-        const [prefix,error]=args;
-        cloudMessage(prefix,error);
-        const kind=prefix==='[GameReward] claim failed, will retry:' ? 'Reward request' :
-          prefix==='[Inbox] reclaim receipt not stamped:' ? 'Inbox receipt' : '';
-        if (kind) {
-          const code=typeof error?.code==='string' ? error.code.replace(/^(functions|firestore)\//,'') : '';
-          recordReward(kind,known.has(code)?code:'unspecified',error);
-        }
-      } catch {}
-      return Reflect.apply(warn,console,args);
-    };
-  }
-  try { watchRewardWarnings(); } catch {}
   let localSaveFailing=false;
   window.addEventListener('app:local-save-status',event=>{
     localSaveFailing=event.detail?.failing===true;
@@ -389,7 +420,8 @@
       copy.onclick=async()=>{
         updateSync();
         const report=[pending.textContent,confirmation.textContent,problem.textContent,gap.textContent,countdown.textContent,
-          ...rewardWarnings.map(w=>w.title+'\n'+w.body)].filter(Boolean).join('\n');
+          ...recentReports().map(entry=>[entry.title,entry.context,entry.body].join('\n'))
+        ].filter(Boolean).join('\n');
         snapshot.style.display='none';
         notice.textContent='';
         try {
@@ -403,15 +435,16 @@
           snapshot.select();
         }
       };
-      if (rewardWarnings.length) {
-        const panel=add(body,'div','','background:#183642;border-radius:10px;padding:12px;margin-bottom:12px;overflow-wrap:anywhere;user-select:text');
-        rewardWarnings.forEach(({title,body:text},index)=>{
-          const block=index ? add(panel,'details','','margin-top:10px') : panel;
-          add(block,index?'summary':'strong',index?title:'Last reward warning · '+title,'color:#ffda8b');
-          add(block,'div',text,'white-space:pre-wrap;margin-top:6px');
-        });
-      } else {
-        add(body,'div','Last reward warning · None logged in this tab','color:#ccdade;margin-bottom:8px');
+      const reports=add(body,'section','','background:#183642;border-radius:10px;padding:12px;margin-bottom:12px;overflow-wrap:anywhere;user-select:text');
+      add(reports,'strong','Pause and response history','color:#99dfbf');
+      add(reports,'p','Shows when clicks and game reports were observed. HTTP status appears when supplied by the game. Tap Refresh for new entries. Reloading clears this history.','color:#ccdade;margin:6px 0 10px');
+      const entries=recentReports();
+      if (!entries.length) add(reports,'div','No clicks on the pause screen or save and reward reports recorded.','color:#ccdade');
+      for (const [index,entry] of entries.entries()) {
+        const block=add(reports,'details','','margin-top:7px');
+        block.open=index===0;
+        add(block,'summary',entry.title+' · '+entry.context,'color:#ffda8b');
+        add(block,'div',entry.body,'white-space:pre-wrap;margin:4px 0 10px');
       }
       if (browsing) return;
       try {
@@ -600,7 +633,6 @@
   // The game's conflict review is a separate overlay in 2.168.0.
   const recoverySelector='div.fixed.inset-0[class~="z-[420]"]';
   // Restyle the clock notice only. Keep the modal input barrier and native reload action.
-  const pauseSelector='[role="alertdialog"][aria-modal="true"][class~="z-[600]"]';
   function compactClockNotice() {
     const modal=document.querySelector(pauseSelector);
     const card=modal?.firstElementChild;
@@ -818,7 +850,7 @@
     document.body.append(preview);
     mountTicks(b.style.cssText,[b,preview]);
     function show() {
-      b.textContent = message || 'Edit save · v1.9.11';
+      b.textContent = message || 'Edit save · v1.9.12';
       try {
         if (!message && backupFor(read().save.userId) !== null) { b.remove(); return; }
       } catch {}
