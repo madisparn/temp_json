@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DragonScape local level 99
 // @namespace    https://github.com/madisparn/dragonscape-gameplay
-// @version      1.9.12
+// @version      1.9.13
 // @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @description  Choose local action, farming and exploring speed and preview level 99. Add 1 billion gold or raise skills to level 99 in the local browser save after confirmation.
@@ -108,10 +108,8 @@
     openingGold = {owner:save.userId,value:save.state.gold};
   } catch {}
   // Keep short, filtered diagnostics in memory only. Do not retain response objects.
-  const pauseSelector='[role="alertdialog"][aria-modal="true"][class~="z-[600]"]';
   const cloudReports=[];
   const rewardWarnings=[];
-  const pauseClicks=[];
   let reportSequence=0;
   const knownErrorCodes=new Set(['not-found','failed-precondition','permission-denied',
     'unauthenticated','deadline-exceeded','unavailable','resource-exhausted',
@@ -125,26 +123,17 @@
   }
 
   function recordReport(history,limit,label,lines) {
-    const pauseVisible=!!document.querySelector(pauseSelector);
     const time=new Date().toLocaleTimeString(undefined,{
       hour:'numeric',minute:'2-digit',second:'2-digit',fractionalSecondDigits:3
     });
     const title=time+' · '+label;
-    const context=pauseVisible?'Pause screen present':'Pause screen not detected';
-    history.unshift({order:++reportSequence,title,context,body:lines.join('\n')});
+    history.unshift({order:++reportSequence,title,context:'',body:lines.join('\n')});
     if (history.length>limit) history.pop();
   }
 
   function recentReports() {
-    return [...cloudReports,...rewardWarnings,...pauseClicks].sort((a,b)=>b.order-a.order);
+    return [...cloudReports,...rewardWarnings].sort((a,b)=>b.order-a.order);
   }
-
-  window.addEventListener('click',event=>{
-    if (event.isTrusted && event.target?.closest?.(pauseSelector)) {
-      const kind=event.target.closest('button')?'Pause control clicked':'Pause screen clicked';
-      recordReport(pauseClicks,6,kind,['Manual input observed in the pause dialog']);
-    }
-  },{capture:true,passive:true});
 
   function warningText(value) {
     if (typeof value!=='string') return '';
@@ -302,7 +291,7 @@
 
   function showPreview(requestEdit) {
     const browsing=typeof requestEdit!=='function';
-    const heading=browsing?'Paused · Saved progress':'Level 99 preview';
+    const heading=browsing?'Saved progress':'Level 99 preview';
     const dialog = document.createElement('dialog');
     dialog.setAttribute('aria-label',heading);
     dialog.style.cssText = 'background:#11232c;color:#f5faf9;width:min(94vw,480px);max-width:96vw;max-height:86dvh;overflow:auto;box-sizing:border-box;border:1px solid #769e9a;border-radius:16px;padding:0;margin:auto;font:14px/1.45 system-ui;text-align:left';
@@ -436,10 +425,10 @@
         }
       };
       const reports=add(body,'section','','background:#183642;border-radius:10px;padding:12px;margin-bottom:12px;overflow-wrap:anywhere;user-select:text');
-      add(reports,'strong','Pause and response history','color:#99dfbf');
-      add(reports,'p','Shows when clicks and game reports were observed. HTTP status appears when supplied by the game. Tap Refresh for new entries. Reloading clears this history.','color:#ccdade;margin:6px 0 10px');
+      add(reports,'strong','Save and response history','color:#99dfbf');
+      add(reports,'p','Shows save and game response reports. HTTP status appears when supplied by the game. Tap Refresh for new entries. Reloading clears this history.','color:#ccdade;margin:6px 0 10px');
       const entries=recentReports();
-      if (!entries.length) add(reports,'div','No clicks on the pause screen or save and reward reports recorded.','color:#ccdade');
+      if (!entries.length) add(reports,'div','No save or reward reports recorded.','color:#ccdade');
       for (const [index,entry] of entries.entries()) {
         const block=add(reports,'details','','margin-top:7px');
         block.open=index===0;
@@ -632,47 +621,6 @@
   };
   // The game's conflict review is a separate overlay in 2.168.0.
   const recoverySelector='div.fixed.inset-0[class~="z-[420]"]';
-  // Restyle the clock notice only. Keep the modal input barrier and native reload action.
-  function compactClockNotice() {
-    const modal=document.querySelector(pauseSelector);
-    const card=modal?.firstElementChild;
-    const title=card?.querySelector('h2');
-    const message=card?.querySelector('p');
-    const reload=card?.querySelector('button');
-    if (!title || !message || !reload || !/^Game paused: your clock is running fast$/i.test(title.textContent.trim())) return;
-    if (card.querySelector('.ds-clock-info')) return;
-    const info=document.createElement('button');
-    info.type='button';
-    info.className='ds-clock-info';
-    const wait=message.textContent.match(/\b\d+\s*min\b/i);
-    const expand=open=>{
-      card.dataset.dsExpanded=String(open);
-      info.setAttribute('aria-expanded',String(open));
-      info.textContent=open?'Hide details':'Paused'+(wait?' · ~'+wait[0]:'')+' ▴';
-    };
-    info.onclick=()=>expand(card.dataset.dsExpanded!=='true');
-    expand(false);
-    const browse=document.createElement('button');
-    browse.type='button';
-    browse.textContent='Browse saved progress';
-    browse.style.cssText='grid-column:1/-1;background:#235475;color:white;border-radius:10px';
-    browse.onclick=()=>showPreview();
-    card.append(info,browse);
-    modal.classList.add('ds-clock-notice');
-  }
-  function clockStyles() {
-    const style=document.createElement('style');
-    style.textContent=`
-      .ds-clock-notice {background:transparent!important;align-items:flex-end!important;padding:8px 8px max(8px,env(safe-area-inset-bottom))!important}
-      .ds-clock-notice > div {display:grid;grid-template-columns:1fr 1fr;gap:8px;max-width:480px!important;padding:8px!important;box-shadow:0 2px 12px #0006!important;max-height:92vh;overflow:auto}
-      .ds-clock-notice > div > :not(h2,p,button) {display:none!important}
-      .ds-clock-notice > div > :is(h2,p) {grid-column:1/-1;margin:0!important;font-size:14px!important}
-      .ds-clock-notice [data-ds-expanded="false"] > :is(h2,p) {display:none!important}
-      .ds-clock-notice > div > button {margin:0!important;padding:8px 4px!important;min-height:44px;font:600 14px system-ui!important}
-      .ds-clock-info {background:#433922;color:#ffe096;border-radius:10px}
-    `;
-    document.head.append(style);
-  }
   // Keep the offset continuous when returning to 1x, even mid-action.
   function mountTicks(style,controls) {
     const button = document.createElement('button');
@@ -685,7 +633,7 @@
     let speed=1, offset=0, last=0, active=false, installed=false;
     // Both individual and bulk achievement claims open modal dialogs.
     // Yield the screen to the game and use normal timing until it closes.
-    const modalSelector='[role="dialog"][aria-modal="true"],'+recoverySelector+','+pauseSelector;
+    const modalSelector='[role="dialog"][aria-modal="true"],'+recoverySelector;
     let modal=false;
     const rate=()=>modal ? 1 : speed;
     const visibilityKey='ds-controls-collapsed-v1';
@@ -723,7 +671,6 @@
     displayControls();
     document.body.append(toggle);
     function updateModal() {
-      compactClockNotice();
       const open=!!document.querySelector(modalSelector);
       if (open===modal) return;
       last=performance.now();
@@ -835,7 +782,6 @@
 
   function mount() {
     if (document.getElementById('ds-controls-toggle')) return;
-    clockStyles();
     const b = document.createElement('button');
     b.id = 'ds-99';
     b.type = 'button';
@@ -850,7 +796,7 @@
     document.body.append(preview);
     mountTicks(b.style.cssText,[b,preview]);
     function show() {
-      b.textContent = message || 'Edit save · v1.9.12';
+      b.textContent = message || 'Edit save · v1.9.13';
       try {
         if (!message && backupFor(read().save.userId) !== null) { b.remove(); return; }
       } catch {}
