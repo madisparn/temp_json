@@ -1,9 +1,9 @@
 // ==UserScript==
 // @name         DragonScape local level 99
 // @namespace    https://github.com/madisparn/dragonscape-gameplay
-// @version      1.9.29
-// @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js?v=1.9.29
-// @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js?v=1.9.29
+// @version      1.9.30
+// @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js?v=1.9.30
+// @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js?v=1.9.30
 // @description  Choose local skill, combat, farming and exploring speed and preview level 99. Add 1 billion gold or raise skills to level 99 in the local browser save after confirmation.
 // @match        https://dragonscapeidle.com/*
 // @run-at       document-start
@@ -655,6 +655,7 @@
     }
     function applyCombatSpeedGetter(bonuses) {
       if (!isCombatBonuses(bonuses) || wrapped.has(bonuses)) return;
+      if (bonuses.weaponSpeedFromGear && getSpeed()>1) return;
       wrapped.add(bonuses);
       const base=bonuses.weaponAttackSpeed;
       Object.defineProperty(bonuses,'weaponAttackSpeed',{
@@ -664,6 +665,19 @@
           return factor<=1 ? base : base/factor;
         }
       });
+    }
+    function wrapCombatRef(ref) {
+      if (!ref || typeof ref!=='object' || wrapped.has(ref)) return;
+      wrapped.add(ref);
+      let current=ref.current;
+      applyCombatSpeedGetter(current);
+      try {
+        Object.defineProperty(ref,'current',{
+          configurable:true,enumerable:true,
+          get() { return current; },
+          set(next) { applyCombatSpeedGetter(next); current=next; }
+        });
+      } catch {}
     }
     function upgradeMountedModifiers() {
       try {
@@ -690,7 +704,7 @@
             else if (state && typeof state==='object' && isModifiers(state.current)) applySpeedGetters(state.current);
             else if (isCombatBonuses(state)) applyCombatSpeedGetter(state);
             else if (Array.isArray(state) && isCombatBonuses(state[0])) applyCombatSpeedGetter(state[0]);
-            else if (state && typeof state==='object' && isCombatBonuses(state.current)) applyCombatSpeedGetter(state.current);
+            else if (state && typeof state==='object' && isCombatBonuses(state.current)) wrapCombatRef(state);
             hook=hook.next;
           }
           if (fiber.sibling) stack.push(fiber.sibling);
@@ -873,9 +887,9 @@
             }
           }
         }
-        if (rate()>1) checkFeed=true;
+        if (!document.hidden && rate()>1) checkFeed=true;
       }
-      if (checkFeed) syncFeedNoise(true);
+      if (checkFeed) syncFeedNoise();
     });
     observer.observe(document.body,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['aria-modal','role']});
     if (!document.getElementById('ds-quiet-feed-style')) {
@@ -920,7 +934,7 @@
     document.body.append(preview);
     mountTicks(b.style.cssText,[b,preview]);
     function show() {
-      b.textContent = message || 'Edit save · v1.9.29';
+      b.textContent = message || 'Edit save · v1.9.30';
       try {
         if (!message && backupFor(read().save.userId) !== null) { b.remove(); return; }
       } catch {}
