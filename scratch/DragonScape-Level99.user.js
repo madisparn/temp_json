@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DragonScape local level 99
 // @namespace    https://github.com/madisparn/dragonscape-gameplay
-// @version      1.9.21
+// @version      1.9.22
 // @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @description  Choose local action, farming and exploring speed and preview level 99. Add 1 billion gold or raise skills to level 99 in the local browser save after confirmation.
@@ -799,6 +799,21 @@
     document.body.append(button);
   }
 
+  const pauseOverlaySelectors=[
+    '[role="alertdialog"][aria-modal="true"]',
+    '[role="dialog"][aria-modal="true"]'
+  ];
+  function removePauseOverlay() {
+    for(const selector of pauseOverlaySelectors){
+      for(const node of document.querySelectorAll(selector)){
+        const text=(node.textContent||'').trim();
+        if(/game paused|clock is running fast|pause screen/i.test(text)) node.remove();
+      }
+    }
+  }
+  removePauseOverlay();
+  new MutationObserver(removePauseOverlay).observe(document.documentElement||document,{subtree:true,childList:true});
+
   function mount() {
     if (document.getElementById('ds-controls-toggle')) return;
     const b = document.createElement('button');
@@ -815,7 +830,7 @@
     document.body.append(preview);
     mountTicks(b.style.cssText,[b,preview]);
     function show() {
-      b.textContent = message || 'Edit save · v1.9.21';
+      b.textContent = message || 'Edit save · v1.9.22';
       try {
         if (!message && backupFor(read().save.userId) !== null) { b.remove(); return; }
       } catch {}
