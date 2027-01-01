@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DragonScape local level 99
 // @namespace    https://github.com/madisparn/dragonscape-gameplay
-// @version      1.9.16
+// @version      1.9.17
 // @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @description  Choose local action, farming and exploring speed and preview level 99. Add 1 billion gold or raise skills to level 99 in the local browser save after confirmation.
@@ -701,7 +701,10 @@
     if (entry) {
       button.title+=' · '+build.version;
       import(entry.src).then(module=>{
-        skillsReady=connectSkillModifiers(module[build.events],module[build.crops],()=>document.hidden ? 1 : rate());
+        const events=module[build.events];
+        const crops=module[build.crops];
+        skillsReady=typeof events==='function' && typeof crops==='function';
+        if (!skillsReady) { label(); return; }
         import(new URL('./gamedata-CMsLBquv.js',entry.src).href).then(data=>{
           setRare=rareTables(data,module.eu);
           syncRare();
@@ -712,7 +715,7 @@
     }
     function label() {
       if (!entry) { button.textContent='Speed · unsupported build'; return; }
-      if (!skillsReady) { button.textContent='Speed · build not verified'; return; }
+      if (!skillsReady) { button.textContent='Speed · unsupported build'; return; }
       const status=setRare && skillsReady ? 'rare '+rareFactor(speed)+'×' : skillsReady ? 'farm/ore/explore' : active ? 'actions only' : 'waiting';
       button.textContent='Speed '+formatSpeed(speed)+(speed===1 ? '' : ' · '+status);
     }
@@ -796,7 +799,7 @@
     document.body.append(preview);
     mountTicks(b.style.cssText,[b,preview]);
     function show() {
-      b.textContent = message || 'Edit save · v1.9.16';
+      b.textContent = message || 'Edit save · v1.9.17';
       try {
         if (!message && backupFor(read().save.userId) !== null) { b.remove(); return; }
       } catch {}
