@@ -1,9 +1,9 @@
 // ==UserScript==
 // @name         DragonScape local level 99
 // @namespace    https://github.com/madisparn/dragonscape-gameplay
-// @version      1.9.24
-// @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js?v=1.9.23
-// @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js?v=1.9.23
+// @version      1.9.25
+// @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js?v=1.9.25
+// @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js?v=1.9.25
 // @description  Choose local action, farming and exploring speed and preview level 99. Add 1 billion gold or raise skills to level 99 in the local browser save after confirmation.
 // @match        https://dragonscapeidle.com/*
 // @run-at       document-start
@@ -571,34 +571,37 @@
         }
       });
       const speeds=result.skillSpeedMultipliers;
-      const speed=getSpeed();
-      if (speed!==1) {
-        for (const skill of Object.keys(speeds)) {
-          speeds[skill]=(speeds[skill]||1)*speed;
+      // Capture event bonuses once, then expose every skill through a getter
+      // so a cached modifier object still follows later speed changes.
+      const names=new Set([...skills,...Object.keys(speeds)]);
+      const bases={};
+      for (const skill of names) bases[skill]=speeds[skill];
+      for (const skill of names) {
+        const initial=bases[skill];
+        if (skill==='farming') {
+          const base=initial || 1;
+          let cached;
+          Object.defineProperty(speeds,skill,{
+            configurable:true,enumerable:true,
+            get() {
+              const multiplier=getSpeed();
+              if (multiplier===1) return initial;
+              if (!cached || Number(cached)!==base*multiplier) cached=new FarmRate(base,multiplier);
+              return cached;
+            }
+          });
+        } else {
+          // Exploring fixes its duration at the beginning of each survey.
+          // Keep the game's event bonus and let its own duration floor apply.
+          Object.defineProperty(speeds,skill,{
+            configurable:true,enumerable:true,
+            get() {
+              const multiplier=getSpeed();
+              return multiplier===1 ? initial : (initial || 1)*multiplier;
+            }
+          });
         }
       }
-      // Exploring fixes its duration at the beginning of each survey.
-      // Keep the game's event bonus and let its own duration floor apply.
-      const surveyBase=speeds.exploring;
-      Object.defineProperty(speeds,'exploring',{
-        configurable:true,enumerable:true,
-        get() {
-          const multiplier=getSpeed();
-          return multiplier===1 ? surveyBase : (surveyBase || 1)*multiplier;
-        }
-      });
-      const initial=speeds.farming;
-      const base=initial || 1;
-      let cached;
-      Object.defineProperty(speeds,'farming',{
-        configurable:true,enumerable:true,
-        get() {
-          const multiplier=getSpeed();
-          if (multiplier===1) return initial;
-          if (!cached || Number(cached)!==base*multiplier) cached=new FarmRate(base,multiplier);
-          return cached;
-        }
-      });
       return result;
     }
     function check(field,now,fast,multiplier=1,gear) {
@@ -709,23 +712,9 @@
         const events=module[build.events];
         const crops=module[build.crops];
         const duration=module[build.duration];
-        skillsReady=typeof events?.getAggregatedModifiers==='function' &&
-          typeof crops?.calculateCropGrowth==='function' &&
-          typeof duration==='function';
+        if (typeof duration!=='function') { skillsReady=false; label(); return; }
+        skillsReady=connectSkillModifiers(events,crops,()=>document.hidden ? 1 : rate());
         if (!skillsReady) { label(); return; }
-        if (!duration.__dsWrapped) {
-          const originalDuration=duration;
-          const wrappedDuration=(...args)=>{
-            const result=originalDuration(...args);
-            const factor=rate();
-            return factor>1 && result>0 ? result/factor : result;
-          };
-          Object.defineProperty(duration,'__dsWrapped',{value:true,configurable:true});
-          try {
-            const moduleObject=module;
-            moduleObject[build.duration]=wrappedDuration;
-          } catch {}
-        }
         import(new URL('./gamedata-CMsLBquv.js',entry.src).href).then(data=>{
           setRare=rareTables(data,module.eu);
           syncRare();
@@ -771,8 +760,18 @@
     }
     function install() {
       const original=window.setTimeout;
+      // 2.169's vu scheduler calls setTimeout with a trampoline that removes
+      // its own id and passes performance.now() into the frame callback.
+      // Scale only that timer instead of every short timer on the page.
+      function isScheduler(callback) {
+        try {
+          const text=source.call(callback);
+          return text.length<200 && text.includes('.delete(') && text.includes('performance.now()');
+        } catch { return false; }
+      }
       function schedule(callback,delay,...args) {
-        if (typeof callback==='function' && typeof delay==='number' && delay>=1 && delay<=100) {
+        if (typeof callback==='function' && typeof delay==='number' && delay>=1 && delay<=100 &&
+            isScheduler(callback)) {
           const wait=Math.max(1,Math.ceil(delay/rate()));
           return original.call(window,()=>frame(callback),wait);
         }
@@ -831,7 +830,7 @@
     document.body.append(preview);
     mountTicks(b.style.cssText,[b,preview]);
     function show() {
-      b.textContent = message || 'Edit save · v1.9.24';
+      b.textContent = message || 'Edit save · v1.9.25';
       try {
         if (!message && backupFor(read().save.userId) !== null) { b.remove(); return; }
       } catch {}
