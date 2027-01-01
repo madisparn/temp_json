@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         DragonScape local level 99
 // @namespace    https://github.com/madisparn/dragonscape-gameplay
-// @version      1.9.26
-// @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js?v=1.9.26
-// @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js?v=1.9.26
-// @description  Choose local skill, farming and exploring speed and preview level 99. Add 1 billion gold or raise skills to level 99 in the local browser save after confirmation.
+// @version      1.9.27
+// @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js?v=1.9.27
+// @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js?v=1.9.27
+// @description  Choose local skill, combat, farming and exploring speed and preview level 99. Add 1 billion gold or raise skills to level 99 in the local browser save after confirmation.
 // @match        https://dragonscapeidle.com/*
 // @run-at       document-start
 // @inject-into  page
@@ -541,6 +541,42 @@
     };
   }
 
+  function combatTables(data) {
+    const entries=[];
+    const seen=new Set();
+    function add(obj) {
+      if (!obj || typeof obj!=='object' || seen.has(obj)) return;
+      seen.add(obj);
+      const desc=Object.getOwnPropertyDescriptor(obj,'attackSpeed');
+      if (desc) {
+        if (desc.writable && Number.isFinite(desc.value) && desc.value>0)
+          entries.push({obj,hasOwn:true,base:desc.value});
+      } else {
+        entries.push({obj,hasOwn:false,base:2.4});
+      }
+    }
+    for (const area of [...data.k,...data.aG,...data.aH])
+      for (const monster of area.monsters??[]) add(monster);
+    for (const monster of [...data.aJ??[],...data.cd??[]]) add(monster);
+    for (const dungeon of data.D??[])
+      for (const wave of dungeon.waves??[]) add(wave);
+    for (const item of Object.values(data.U??{})) {
+      if (item?.bonus && typeof item.bonus.attackSpeed==='number' && item.bonus.attackSpeed>0) add(item.bonus);
+      else if (item && typeof item.attackSpeed==='number' && item.attackSpeed>0) add(item);
+    }
+    return factor=>{
+      const floor=factor>=100000 ? 0.02 : 0.05;
+      for (const {obj,hasOwn,base} of entries) {
+        if (factor<=1) {
+          if (hasOwn) obj.attackSpeed=base;
+          else delete obj.attackSpeed;
+        } else {
+          obj.attackSpeed=Math.max(floor,base/factor);
+        }
+      }
+    };
+  }
+
   function connectSkillModifiers(events,crops,getSpeed) {
     const modifiers=typeof events?.getAggregatedModifiers==='function'
       ? events.getAggregatedModifiers : null;
@@ -613,6 +649,24 @@
         typeof value.skillOutputMultipliers==='object' && value.skillOutputMultipliers!==null &&
         'clueDropMultiplier' in value && 'foodHealingMultiplier' in value;
     }
+    function isCombatBonuses(value) {
+      return !!value && typeof value==='object' &&
+        typeof value.weaponAttackSpeed==='number' && typeof value.speedBonus==='number' &&
+        'ammoDamageMultiplier' in value;
+    }
+    function applyCombatSpeedGetter(bonuses) {
+      if (!isCombatBonuses(bonuses) || wrapped.has(bonuses)) return;
+      wrapped.add(bonuses);
+      const base=bonuses.weaponAttackSpeed;
+      Object.defineProperty(bonuses,'weaponAttackSpeed',{
+        configurable:true,enumerable:true,
+        get() {
+          const factor=getSpeed();
+          if (factor<=1) return base;
+          return Math.max(factor>=100000 ? 0.02 : 0.05,base/factor);
+        }
+      });
+    }
     function upgradeMountedModifiers() {
       try {
         const root=document.getElementById('root');
@@ -636,6 +690,9 @@
             if (isModifiers(state)) applySpeedGetters(state);
             else if (Array.isArray(state) && isModifiers(state[0])) applySpeedGetters(state[0]);
             else if (state && typeof state==='object' && isModifiers(state.current)) applySpeedGetters(state.current);
+            else if (isCombatBonuses(state)) applyCombatSpeedGetter(state);
+            else if (Array.isArray(state) && isCombatBonuses(state[0])) applyCombatSpeedGetter(state[0]);
+            else if (state && typeof state==='object' && isCombatBonuses(state.current)) applyCombatSpeedGetter(state.current);
             hook=hook.next;
           }
           if (fiber.sibling) stack.push(fiber.sibling);
@@ -675,11 +732,28 @@
   const recoverySelector='div.fixed.inset-0[class~="z-[420]"]';
   // Yield on game dialogs, pause/update alertdialogs and conflict recovery.
   const modalSelector='[role="dialog"][aria-modal="true"],[role="alertdialog"][aria-modal="true"],'+recoverySelector;
-  let speed=1, modal=false, skillsReady=false, hookFailed=false, setRare=null, entryScript=null;
+  let speed=1, modal=false, skillsReady=false, hookFailed=false, setRare=null, setCombat=null, entryScript=null;
   let onHookChange=()=>{};
   const rate=()=>modal ? 1 : speed;
   function syncRare() {
-    if (setRare) setRare(rareFactor(document.hidden ? 1 : rate()));
+    const active=document.hidden ? 1 : rate();
+    if (setRare) setRare(rareFactor(active));
+    if (setCombat) setCombat(active);
+  }
+  {
+    const originalTimeout=window.setTimeout;
+    const source=Function.prototype.toString;
+    function scheduleRespawn(callback,delay,...args) {
+      if (rate()>1 && delay===1000 && typeof callback==='function') {
+        try {
+          const text=source.call(callback);
+          if (text.length<100 && text.includes('combatState') && text.includes('FIGHTING'))
+            return originalTimeout.call(window,callback,Math.max(1,Math.ceil(delay/rate())),...args);
+        } catch {}
+      }
+      return Reflect.apply(originalTimeout,window,arguments);
+    }
+    try { window.setTimeout=scheduleRespawn; } catch {}
   }
   const findEntry=()=>Array.from(document.querySelectorAll('script[type="module"][src]')).find(script=>{
     const url=new URL(script.src);
@@ -697,9 +771,10 @@
       if (!skillsReady) { hookFailed=true; onHookChange(); return; }
       import(new URL('./gamedata-CMsLBquv.js',script.src).href).then(data=>{
         setRare=rareTables(data,module.eu);
+        setCombat=combatTables(data);
         syncRare();
         onHookChange();
-      }).catch(()=>{setRare=null; onHookChange();});
+      }).catch(()=>{setRare=null; setCombat=null; onHookChange();});
       onHookChange();
     }).catch(()=>{hookFailed=true; skillsReady=false; onHookChange();});
   }
@@ -733,7 +808,7 @@
     button.style.cssText = style + ';bottom:auto;top:36%;background:#26433f;color:#c0f7df';
     const speeds=[1,1000,100000];
     const formatSpeed=value=>value===100000 ? '100K×' : value+'×';
-    button.title='Skill, farming, exploring and mining speed · '+speeds.map(formatSpeed).join(' / ')+' · '+build.version;
+    button.title='Skill, combat, farming, exploring and mining speed · '+speeds.map(formatSpeed).join(' / ')+' · '+build.version;
     const visibilityKey='ds-controls-collapsed-v1';
     let collapsed=false;
     try { collapsed=localStorage.getItem(visibilityKey)==='1'; } catch {}
@@ -823,7 +898,7 @@
     document.body.append(preview);
     mountTicks(b.style.cssText,[b,preview]);
     function show() {
-      b.textContent = message || 'Edit save · v1.9.26';
+      b.textContent = message || 'Edit save · v1.9.27';
       try {
         if (!message && backupFor(read().save.userId) !== null) { b.remove(); return; }
       } catch {}
