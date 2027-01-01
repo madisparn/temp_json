@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         DragonScape local level 99
 // @namespace    https://github.com/madisparn/dragonscape-gameplay
-// @version      1.9.25
-// @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js?v=1.9.25
-// @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js?v=1.9.25
-// @description  Choose local action, farming and exploring speed and preview level 99. Add 1 billion gold or raise skills to level 99 in the local browser save after confirmation.
+// @version      1.9.26
+// @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js?v=1.9.26
+// @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js?v=1.9.26
+// @description  Choose local skill, farming and exploring speed and preview level 99. Add 1 billion gold or raise skills to level 99 in the local browser save after confirmation.
 // @match        https://dragonscapeidle.com/*
 // @run-at       document-start
 // @inject-into  page
@@ -551,8 +551,11 @@
     class FarmRate extends Number {
       constructor(base,rate) { super(base*rate); this.base=base; }
     }
-    function withSpeed(...args) {
-      const result=modifiers.apply(this,args);
+    const wrapped=new WeakSet();
+    function applySpeedGetters(result) {
+      if (!result || typeof result!=='object' || !result.skillSpeedMultipliers || wrapped.has(result))
+        return result;
+      wrapped.add(result);
       // The game adds this bonus before rolling the silver/gold split.
       for (const key of ['clueDropMultiplier','birdNestChanceMultiplier']) {
         const original=result[key];
@@ -604,6 +607,45 @@
       }
       return result;
     }
+    function isModifiers(value) {
+      return !!value && typeof value==='object' &&
+        typeof value.skillSpeedMultipliers==='object' && value.skillSpeedMultipliers!==null &&
+        typeof value.skillOutputMultipliers==='object' && value.skillOutputMultipliers!==null &&
+        'clueDropMultiplier' in value && 'foodHealingMultiplier' in value;
+    }
+    function upgradeMountedModifiers() {
+      try {
+        const root=document.getElementById('root');
+        if (!root) return;
+        const containerKey=Object.keys(root).find(k=>k.startsWith('__reactContainer$')||k.startsWith('__reactFiber$'));
+        if (!containerKey) return;
+        const start=root[containerKey]?.stateNode?.current || root[containerKey];
+        if (!start || typeof start!=='object') return;
+        const stack=[start];
+        const visited=new Set();
+        while (stack.length && visited.size<2500) {
+          const fiber=stack.pop();
+          if (!fiber || typeof fiber!=='object' || visited.has(fiber)) continue;
+          visited.add(fiber);
+          if (isModifiers(fiber.memoizedProps?.aggregatedModifiers))
+            applySpeedGetters(fiber.memoizedProps.aggregatedModifiers);
+          let hook=fiber.memoizedState;
+          let steps=0;
+          while (hook && typeof hook==='object' && steps++<400) {
+            const state=hook.memoizedState;
+            if (isModifiers(state)) applySpeedGetters(state);
+            else if (Array.isArray(state) && isModifiers(state[0])) applySpeedGetters(state[0]);
+            else if (state && typeof state==='object' && isModifiers(state.current)) applySpeedGetters(state.current);
+            hook=hook.next;
+          }
+          if (fiber.sibling) stack.push(fiber.sibling);
+          if (fiber.child) stack.push(fiber.child);
+        }
+      } catch {}
+    }
+    function withSpeed(...args) {
+      return applySpeedGetters(modifiers.apply(this,args));
+    }
     function check(field,now,fast,multiplier=1,gear) {
       const base=multiplier instanceof FarmRate ? multiplier.base : multiplier;
       const factor=getSpeed();
@@ -615,7 +657,10 @@
     try {
       events.getAggregatedModifiers=withSpeed;
       crops.calculateCropGrowth=check;
-      if (events.getAggregatedModifiers===withSpeed && crops.calculateCropGrowth===check) return true;
+      if (events.getAggregatedModifiers===withSpeed && crops.calculateCropGrowth===check) {
+        upgradeMountedModifiers();
+        return true;
+      }
     } catch {}
     if (events.getAggregatedModifiers===withSpeed) events.getAggregatedModifiers=modifiers;
     if (crops.calculateCropGrowth===check) crops.calculateCropGrowth=growth;
@@ -628,7 +673,59 @@
   };
   // The game's conflict review is a separate overlay in 2.168.0.
   const recoverySelector='div.fixed.inset-0[class~="z-[420]"]';
-  // Keep the offset continuous when returning to 1x, even mid-action.
+  // Yield on game dialogs, pause/update alertdialogs and conflict recovery.
+  const modalSelector='[role="dialog"][aria-modal="true"],[role="alertdialog"][aria-modal="true"],'+recoverySelector;
+  let speed=1, modal=false, skillsReady=false, hookFailed=false, setRare=null, entryScript=null;
+  let onHookChange=()=>{};
+  const rate=()=>modal ? 1 : speed;
+  function syncRare() {
+    if (setRare) setRare(rareFactor(document.hidden ? 1 : rate()));
+  }
+  const findEntry=()=>Array.from(document.querySelectorAll('script[type="module"][src]')).find(script=>{
+    const url=new URL(script.src);
+    return url.origin===location.origin && /^\/assets\/main-[^.]+\.js$/i.test(url.pathname);
+  });
+  function connectEntry(script) {
+    if (entryScript) return;
+    entryScript=script;
+    import(script.src).then(module=>{
+      const events=module[build.events];
+      const crops=module[build.crops];
+      const duration=module[build.duration];
+      if (typeof duration!=='function') { hookFailed=true; skillsReady=false; onHookChange(); return; }
+      skillsReady=connectSkillModifiers(events,crops,()=>document.hidden ? 1 : rate());
+      if (!skillsReady) { hookFailed=true; onHookChange(); return; }
+      import(new URL('./gamedata-CMsLBquv.js',script.src).href).then(data=>{
+        setRare=rareTables(data,module.eu);
+        syncRare();
+        onHookChange();
+      }).catch(()=>{setRare=null; onHookChange();});
+      onHookChange();
+    }).catch(()=>{hookFailed=true; skillsReady=false; onHookChange();});
+  }
+  {
+    const initialEntry=findEntry();
+    if (initialEntry) connectEntry(initialEntry);
+    else if (document.readyState==='loading') {
+      const headObserver=new MutationObserver(()=>{
+        const found=findEntry();
+        if (!found) return;
+        headObserver.disconnect();
+        connectEntry(found);
+      });
+      headObserver.observe(document.documentElement||document,{subtree:true,childList:true});
+      document.addEventListener('DOMContentLoaded',()=>{
+        headObserver.disconnect();
+        const found=findEntry();
+        if (found) connectEntry(found);
+        else if (!entryScript) { hookFailed=true; onHookChange(); }
+      },{once:true});
+    } else {
+      hookFailed=true;
+    }
+  }
+  // Use the game's modifier hooks without accelerating performance.now(),
+  // so 2.169 playPace stays at 1x real time and never triggers pace pauses.
   function mountTicks(style,controls) {
     const button = document.createElement('button');
     button.type = 'button';
@@ -636,13 +733,7 @@
     button.style.cssText = style + ';bottom:auto;top:36%;background:#26433f;color:#c0f7df';
     const speeds=[1,1000,100000];
     const formatSpeed=value=>value===100000 ? '100K×' : value+'×';
-    button.title='Action, farming, exploring and mining speed · '+speeds.map(formatSpeed).join(' / ');
-    let speed=1, offset=0, last=0, active=false, installed=false;
-    // Both individual and bulk achievement claims open modal dialogs.
-    // Yield the screen to the game and use normal timing until it closes.
-    const modalSelector='[role="dialog"][aria-modal="true"],'+recoverySelector;
-    let modal=false;
-    const rate=()=>modal ? 1 : speed;
+    button.title='Skill, farming, exploring and mining speed · '+speeds.map(formatSpeed).join(' / ')+' · '+build.version;
     const visibilityKey='ds-controls-collapsed-v1';
     let collapsed=false;
     try { collapsed=localStorage.getItem(visibilityKey)==='1'; } catch {}
@@ -680,8 +771,8 @@
     function updateModal() {
       const open=!!document.querySelector(modalSelector);
       if (open===modal) return;
-      last=performance.now();
       modal=open;
+      syncRare();
       displayControls();
     }
     const observer=new MutationObserver(records=>{
@@ -697,122 +788,24 @@
     });
     observer.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['aria-modal','role']});
     updateModal();
-    let skillsReady=false, setRare=null;
-    function syncRare() {
-      if (setRare) setRare(rareFactor(speed));
-    }
-    const entry=Array.from(document.querySelectorAll('script[type="module"][src]')).find(script=>{
-      const url=new URL(script.src);
-      return url.origin===location.origin && /^\/assets\/main-[^.]+\.js$/i.test(url.pathname);
-    });
-    const source=Function.prototype.toString;
-    if (entry) {
-      button.title+=' · '+build.version;
-      import(entry.src).then(module=>{
-        const events=module[build.events];
-        const crops=module[build.crops];
-        const duration=module[build.duration];
-        if (typeof duration!=='function') { skillsReady=false; label(); return; }
-        skillsReady=connectSkillModifiers(events,crops,()=>document.hidden ? 1 : rate());
-        if (!skillsReady) { label(); return; }
-        import(new URL('./gamedata-CMsLBquv.js',entry.src).href).then(data=>{
-          setRare=rareTables(data,module.eu);
-          syncRare();
-          label();
-        }).catch(()=>{setRare=null;label();});
-        label();
-      }).catch(()=>{skillsReady=false;label();});
-    }
     function label() {
-      if (!entry) { button.textContent='Speed · unsupported build'; return; }
-      if (!skillsReady) { button.textContent='Speed · unsupported build'; return; }
-      const status=setRare && skillsReady ? 'rare '+rareFactor(speed)+'×' : skillsReady ? 'farm/ore/explore' : active ? 'actions only' : 'waiting';
+      if (hookFailed) { button.textContent='Speed · unsupported build'; return; }
+      if (!skillsReady) { button.textContent='Speed '+formatSpeed(speed)+(speed===1 ? '' : ' · waiting'); return; }
+      const status=setRare ? 'rare '+rareFactor(speed)+'×' : 'farm/ore/explore';
       button.textContent='Speed '+formatSpeed(speed)+(speed===1 ? '' : ' · '+status);
     }
-    function advance(now) {
-      const elapsed=now-last;
-      if (!document.hidden && elapsed>0 && elapsed<=250) offset+=elapsed*(rate()-1);
-      last=now;
-    }
-    function frame(callback) {
-      const now=performance.now();
-      advance(now);
-      if (rate()>1 && !active) { active=true; label(); }
-      if (!offset) return callback();
-      // The scheduler reads now() exactly once. Restore it before the game
-      // processes the frame, including any nested saves or rendering.
-      const prior=Object.getOwnPropertyDescriptor(performance,'now');
-      function restore() {
-        if (prior) Object.defineProperty(performance,'now',prior);
-        else delete performance.now;
-      }
-      function stamp() { restore(); return now+offset; }
-      try {
-        Object.defineProperty(performance,'now',{configurable:true,value:stamp});
-      } catch {
-        speed=1;
-        syncRare();
-        button.textContent='Speed unavailable';
-        return callback();
-      }
-      try { return callback(); }
-      finally { if (performance.now===stamp) restore(); }
-    }
-    function install() {
-      const original=window.setTimeout;
-      // 2.169's vu scheduler calls setTimeout with a trampoline that removes
-      // its own id and passes performance.now() into the frame callback.
-      // Scale only that timer instead of every short timer on the page.
-      function isScheduler(callback) {
-        try {
-          const text=source.call(callback);
-          return text.length<200 && text.includes('.delete(') && text.includes('performance.now()');
-        } catch { return false; }
-      }
-      function schedule(callback,delay,...args) {
-        if (typeof callback==='function' && typeof delay==='number' && delay>=1 && delay<=100 &&
-            isScheduler(callback)) {
-          const wait=Math.max(1,Math.ceil(delay/rate()));
-          return original.call(window,()=>frame(callback),wait);
-        }
-        return Reflect.apply(original,window,arguments);
-      }
-      window.setTimeout=schedule;
-      installed=window.setTimeout===schedule;
-    }
+    onHookChange=label;
     button.onclick=()=>{
-      if (!entry) return;
-      if (!installed) {
-        try { install(); } catch {}
-        if (!installed) { button.textContent='Speed unavailable'; return; }
-      }
-      advance(performance.now());
+      if (!entryScript || hookFailed) return;
       speed=speeds[(speeds.indexOf(speed)+1)%speeds.length];
       syncRare();
-      if (speed===1) active=false;
       label();
     };
-    document.addEventListener('visibilitychange',()=>{last=performance.now();});
-    window.addEventListener('pagehide',()=>{speed=1; syncRare(); active=false; label();});
+    document.addEventListener('visibilitychange',syncRare);
+    window.addEventListener('pagehide',()=>{speed=1; syncRare(); label();});
     label();
     document.body.append(button);
   }
-
-  const pauseOverlaySelectors=[
-    '[role="alertdialog"][aria-modal="true"]',
-    '[role="dialog"][aria-modal="true"]',
-    'div.fixed.inset-0[class~="z-[600]"]'
-  ];
-  function removePauseOverlay() {
-    for(const selector of pauseOverlaySelectors){
-      for(const node of document.querySelectorAll(selector)){
-        const text=(node.textContent||'').trim();
-        if(/game paused|clock is running fast|pause screen/i.test(text)) node.remove();
-      }
-    }
-  }
-  removePauseOverlay();
-  new MutationObserver(removePauseOverlay).observe(document.documentElement||document,{subtree:true,childList:true});
 
   function mount() {
     if (document.getElementById('ds-controls-toggle')) return;
@@ -830,7 +823,7 @@
     document.body.append(preview);
     mountTicks(b.style.cssText,[b,preview]);
     function show() {
-      b.textContent = message || 'Edit save · v1.9.25';
+      b.textContent = message || 'Edit save · v1.9.26';
       try {
         if (!message && backupFor(read().save.userId) !== null) { b.remove(); return; }
       } catch {}
