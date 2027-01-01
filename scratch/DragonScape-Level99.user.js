@@ -1,9 +1,9 @@
 // ==UserScript==
 // @name         DragonScape local level 99
 // @namespace    https://github.com/madisparn/dragonscape-gameplay
-// @version      1.9.28
-// @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js?v=1.9.28
-// @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js?v=1.9.28
+// @version      1.9.29
+// @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js?v=1.9.29
+// @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js?v=1.9.29
 // @description  Choose local skill, combat, farming and exploring speed and preview level 99. Add 1 billion gold or raise skills to level 99 in the local browser save after confirmation.
 // @match        https://dragonscapeidle.com/*
 // @run-at       document-start
@@ -737,6 +737,19 @@
     const active=document.hidden ? 1 : rate();
     if (setRare) setRare(rareFactor(active));
     if (setCombat) setCombat(active);
+    document.documentElement.classList.toggle('ds-quiet-feed',active>1);
+    syncFeedNoise(active>1);
+  }
+  function isQuietToastText(text) {
+    return /^\s*action failed(?:\s*[×x]\s*\d+)?\s*$/i.test(text) ||
+      /\+\s*[\d,.\s]+\s+.*\bXP\b/i.test(text);
+  }
+  function syncFeedNoise(quiet=!(document.hidden) && rate()>1) {
+    for (const toast of document.querySelectorAll('[data-testid="gain-toast"]')) {
+      const chip=toast.querySelector('[data-testid="gain-chip"]');
+      const text=(chip?.textContent||toast.textContent||'').trim();
+      toast.hidden=quiet && isQuietToastText(text);
+    }
   }
   {
     const originalTimeout=window.setTimeout;
@@ -849,17 +862,28 @@
       displayControls();
     }
     const observer=new MutationObserver(records=>{
+      let checkFeed=false;
       for (const record of records) {
-        if (record.type==='attributes') return updateModal();
+        if (record.type==='attributes') { updateModal(); return; }
         for (const nodes of [record.addedNodes,record.removedNodes]) {
           for (const node of nodes) {
-            if (node.nodeType===1 && (node.matches(modalSelector)||node.querySelector(modalSelector)))
-              return updateModal();
+            if (node.nodeType===1 && (node.matches(modalSelector)||node.querySelector(modalSelector))) {
+              updateModal();
+              return;
+            }
           }
         }
+        if (rate()>1) checkFeed=true;
       }
+      if (checkFeed) syncFeedNoise(true);
     });
-    observer.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['aria-modal','role']});
+    observer.observe(document.body,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['aria-modal','role']});
+    if (!document.getElementById('ds-quiet-feed-style')) {
+      const feedStyle=document.createElement('style');
+      feedStyle.id='ds-quiet-feed-style';
+      feedStyle.textContent='html.ds-quiet-feed .skill-gain-float{opacity:0!important;visibility:hidden!important}';
+      (document.head||document.documentElement).append(feedStyle);
+    }
     updateModal();
     function label() {
       if (hookFailed) { button.textContent='Speed · unsupported build'; return; }
@@ -896,7 +920,7 @@
     document.body.append(preview);
     mountTicks(b.style.cssText,[b,preview]);
     function show() {
-      b.textContent = message || 'Edit save · v1.9.28';
+      b.textContent = message || 'Edit save · v1.9.29';
       try {
         if (!message && backupFor(read().save.userId) !== null) { b.remove(); return; }
       } catch {}
