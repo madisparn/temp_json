@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DragonScape local level 99
 // @namespace    https://github.com/madisparn/dragonscape-gameplay
-// @version      1.9.15
+// @version      1.9.16
 // @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @description  Choose local action, farming and exploring speed and preview level 99. Add 1 billion gold or raise skills to level 99 in the local browser save after confirmation.
@@ -614,7 +614,7 @@
 
   // Match the live main bundle, but require verified exports before acceleration.
   const build = {
-    version:'2.169.0', events:'Kg', crops:'Cg',
+    version:'2.169.0', events:'e2', crops:'ck',
     frame:'()=>{qk.delete(n)&&e(performance.now())}',
     respawn:'()=>{u({combatState:bn.FIGHTING})}'
   };
@@ -703,7 +703,7 @@
       import(entry.src).then(module=>{
         skillsReady=connectSkillModifiers(module[build.events],module[build.crops],()=>document.hidden ? 1 : rate());
         import(new URL('./gamedata-CMsLBquv.js',entry.src).href).then(data=>{
-          setRare=rareTables(data,module.fR);
+          setRare=rareTables(data,module.eu);
           syncRare();
           label();
         }).catch(()=>{setRare=null;label();});
@@ -796,7 +796,7 @@
     document.body.append(preview);
     mountTicks(b.style.cssText,[b,preview]);
     function show() {
-      b.textContent = message || 'Edit save · v1.9.15';
+      b.textContent = message || 'Edit save · v1.9.16';
       try {
         if (!message && backupFor(read().save.userId) !== null) { b.remove(); return; }
       } catch {}
