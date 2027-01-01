@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DragonScape local level 99
 // @namespace    https://github.com/madisparn/dragonscape-gameplay
-// @version      1.9.13
+// @version      1.9.14
 // @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @description  Choose local action, farming and exploring speed and preview level 99. Add 1 billion gold or raise skills to level 99 in the local browser save after confirmation.
@@ -612,10 +612,9 @@
     return false;
   }
 
-  // Match only the latest verified game bundle.
+  // Match the live main bundle, but require verified exports before acceleration.
   const build = {
-    path:'/assets/main-BV1ZnTrq.js',
-    version:'2.168.0', events:'e2', crops:'ck',
+    version:'2.169.0', events:'e2', crops:'ck',
     frame:'()=>{qk.delete(n)&&e(performance.now())}',
     respawn:'()=>{u({combatState:bn.FIGHTING})}'
   };
@@ -696,23 +695,17 @@
     }
     const entry=Array.from(document.querySelectorAll('script[type="module"][src]')).find(script=>{
       const url=new URL(script.src);
-      return url.origin===location.origin && url.pathname===build.path;
+      return url.origin===location.origin && /^\/assets\/main-[^.]+\.js$/i.test(url.pathname);
     });
     const source=Function.prototype.toString;
     if (entry) {
-      button.title+=' · '+build.version;
-      import(entry.src).then(module=>{
-        skillsReady=connectSkillModifiers(module[build.events],module[build.crops],()=>document.hidden ? 1 : rate());
-        import(new URL('./gamedata-CTCYkAjC.js',entry.src).href).then(data=>{
-          setRare=rareTables(data,module.eu);
-          syncRare();
-          label();
-        }).catch(()=>{setRare=null;label();});
-        label();
-      }).catch(()=>{ skillsReady=false; label(); });
+      button.title+=' · build not verified';
+      skillsReady=false;
+      setRare=null;
     }
     function label() {
       if (!entry) { button.textContent='Speed · unsupported build'; return; }
+      if (!skillsReady) { button.textContent='Speed · build not verified'; return; }
       const status=setRare && skillsReady ? 'rare '+rareFactor(speed)+'×' : skillsReady ? 'farm/ore/explore' : active ? 'actions only' : 'waiting';
       button.textContent='Speed '+formatSpeed(speed)+(speed===1 ? '' : ' · '+status);
     }
@@ -796,7 +789,7 @@
     document.body.append(preview);
     mountTicks(b.style.cssText,[b,preview]);
     function show() {
-      b.textContent = message || 'Edit save · v1.9.13';
+      b.textContent = message || 'Edit save · v1.9.14';
       try {
         if (!message && backupFor(read().save.userId) !== null) { b.remove(); return; }
       } catch {}
