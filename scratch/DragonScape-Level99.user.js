@@ -1,9 +1,9 @@
 // ==UserScript==
 // @name         DragonScape local level 99
 // @namespace    https://github.com/madisparn/dragonscape-gameplay
-// @version      1.9.27
-// @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js?v=1.9.27
-// @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js?v=1.9.27
+// @version      1.9.28
+// @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js?v=1.9.28
+// @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js?v=1.9.28
 // @description  Choose local skill, combat, farming and exploring speed and preview level 99. Add 1 billion gold or raise skills to level 99 in the local browser save after confirmation.
 // @match        https://dragonscapeidle.com/*
 // @run-at       document-start
@@ -565,13 +565,12 @@
       else if (item && typeof item.attackSpeed==='number' && item.attackSpeed>0) add(item);
     }
     return factor=>{
-      const floor=factor>=100000 ? 0.02 : 0.05;
       for (const {obj,hasOwn,base} of entries) {
         if (factor<=1) {
           if (hasOwn) obj.attackSpeed=base;
           else delete obj.attackSpeed;
         } else {
-          obj.attackSpeed=Math.max(floor,base/factor);
+          obj.attackSpeed=base/factor;
         }
       }
     };
@@ -662,8 +661,7 @@
         configurable:true,enumerable:true,
         get() {
           const factor=getSpeed();
-          if (factor<=1) return base;
-          return Math.max(factor>=100000 ? 0.02 : 0.05,base/factor);
+          return factor<=1 ? base : base/factor;
         }
       });
     }
@@ -898,7 +896,7 @@
     document.body.append(preview);
     mountTicks(b.style.cssText,[b,preview]);
     function show() {
-      b.textContent = message || 'Edit save · v1.9.27';
+      b.textContent = message || 'Edit save · v1.9.28';
       try {
         if (!message && backupFor(read().save.userId) !== null) { b.remove(); return; }
       } catch {}
