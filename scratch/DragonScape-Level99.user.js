@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DragonScape local level 99
 // @namespace    https://github.com/madisparn/dragonscape-gameplay
-// @version      1.9.19
+// @version      1.9.20
 // @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js
 // @description  Choose local action, farming and exploring speed and preview level 99. Add 1 billion gold or raise skills to level 99 in the local browser save after confirmation.
@@ -621,9 +621,7 @@
 
   // Match the live main bundle, but require verified exports before acceleration.
   const build = {
-    version:'2.169.0', events:'e4', crops:'cl',
-    frame:'()=>{qk.delete(n)&&e(performance.now())}',
-    respawn:'()=>{u({combatState:bn.FIGHTING})}'
+    version:'2.169.0', events:'e4', crops:'cl', duration:'ex'
   };
   // The game's conflict review is a separate overlay in 2.168.0.
   const recoverySelector='div.fixed.inset-0[class~="z-[420]"]';
@@ -710,9 +708,24 @@
       import(entry.src).then(module=>{
         const events=module[build.events];
         const crops=module[build.crops];
+        const duration=module[build.duration];
         skillsReady=typeof events?.getAggregatedModifiers==='function' &&
-          typeof crops?.calculateCropGrowth==='function';
+          typeof crops?.calculateCropGrowth==='function' &&
+          typeof duration==='function';
         if (!skillsReady) { label(); return; }
+        if (!duration.__dsWrapped) {
+          const originalDuration=duration;
+          const wrappedDuration=(...args)=>{
+            const result=originalDuration(...args);
+            const factor=rate();
+            return factor>1 && result>0 ? result/factor : result;
+          };
+          Object.defineProperty(duration,'__dsWrapped',{value:true,configurable:true});
+          try {
+            const moduleObject=module;
+            moduleObject[build.duration]=wrappedDuration;
+          } catch {}
+        }
         import(new URL('./gamedata-CMsLBquv.js',entry.src).href).then(data=>{
           setRare=rareTables(data,module.eu);
           syncRare();
@@ -759,14 +772,12 @@
     function install() {
       const original=window.setTimeout;
       function schedule(callback,delay,...args) {
-        if (typeof callback==='function' && typeof delay==='number' && delay>=1 && delay<=100 &&
-            source.call(callback)===build.frame) {
-          const wait=Math.max(1,Math.ceil(delay/rate()));
-          return original.call(window,()=>frame(callback),wait);
-        }
-        if (rate()>1 && delay===1000 && typeof callback==='function' &&
-            source.call(callback)===build.respawn) {
-          return original.call(window,callback,delay/rate(),...args);
+        if (typeof callback==='function' && typeof delay==='number' && delay>=1 && delay<=100) {
+          const text=source.call(callback);
+          if (text.includes('performance.now') && text.includes('delete')) {
+            const wait=Math.max(1,Math.ceil(delay/rate()));
+            return original.call(window,()=>frame(callback),wait);
+          }
         }
         return Reflect.apply(original,window,arguments);
       }
@@ -807,7 +818,7 @@
     document.body.append(preview);
     mountTicks(b.style.cssText,[b,preview]);
     function show() {
-      b.textContent = message || 'Edit save · v1.9.19';
+      b.textContent = message || 'Edit save · v1.9.20';
       try {
         if (!message && backupFor(read().save.userId) !== null) { b.remove(); return; }
       } catch {}
