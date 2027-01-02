@@ -1,9 +1,9 @@
 // ==UserScript==
 // @name         DragonScape local level 99
 // @namespace    https://github.com/madisparn/dragonscape-gameplay
-// @version      1.9.36
-// @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js?v=1.9.36
-// @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js?v=1.9.36
+// @version      1.9.37
+// @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js?v=1.9.37
+// @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js?v=1.9.37
 // @description  Choose local skill, combat, farming and exploring speed and preview level 99. Add 1 billion gold or raise skills to level 99 in the local browser save after confirmation.
 // @match        https://dragonscapeidle.com/*
 // @run-at       document-start
@@ -745,6 +745,7 @@
         }
       } catch {}
     }
+    onUpgradeMounted=upgradeMountedModifiers;
     function withSpeed(...args) {
       return applySpeedGetters(modifiers.apply(this,args));
     }
@@ -777,8 +778,8 @@
   const recoverySelector='div.fixed.inset-0[class~="z-[420]"]';
   // Yield on game dialogs, pause/update alertdialogs and conflict recovery.
   const modalSelector='[role="dialog"][aria-modal="true"],[role="alertdialog"][aria-modal="true"],'+recoverySelector;
-  let speed=1, modal=false, skillsReady=false, hookFailed=false, setRare=null, setCombat=null, entryScript=null;
-  let onHookChange=()=>{};
+  let speed=1, modal=false, skillsReady=false, hookFailed=false, refsUpgraded=false, setRare=null, setCombat=null, entryScript=null;
+  let onHookChange=()=>{}, onUpgradeMounted=()=>{};
   const rate=()=>modal ? 1 : speed;
   function syncRare() {
     const active=document.hidden ? 1 : rate();
@@ -942,6 +943,7 @@
     onHookChange=label;
     button.onclick=()=>{
       if (!entryScript || hookFailed) return;
+      if (skillsReady && !refsUpgraded) { refsUpgraded=true; onUpgradeMounted(); }
       speed=speeds[(speeds.indexOf(speed)+1)%speeds.length];
       syncRare();
       label();
@@ -968,7 +970,7 @@
     document.body.append(preview);
     mountTicks(b.style.cssText,[b,preview]);
     function show() {
-      b.textContent = message || 'Edit save · v1.9.36';
+      b.textContent = message || 'Edit save · v1.9.37';
       try {
         if (!message && backupFor(read().save.userId) !== null) { b.remove(); return; }
       } catch {}
