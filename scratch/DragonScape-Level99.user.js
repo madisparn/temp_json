@@ -1,9 +1,9 @@
 // ==UserScript==
 // @name         DragonScape local level 99
 // @namespace    https://github.com/madisparn/dragonscape-gameplay
-// @version      1.9.37
-// @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js?v=1.9.37
-// @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js?v=1.9.37
+// @version      1.9.38
+// @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js?v=1.9.38
+// @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js?v=1.9.38
 // @description  Choose local skill, combat, farming and exploring speed and preview level 99. Add 1 billion gold or raise skills to level 99 in the local browser save after confirmation.
 // @match        https://dragonscapeidle.com/*
 // @run-at       document-start
@@ -582,6 +582,20 @@
     };
   }
 
+  // 2.170.0 stores startCycle as a React callback followed by the active
+  // cycle key ref. Only accept the game's survey timer for a matching key.
+  function mountedSurveyCycle(hook) {
+    const pair=hook.memoizedState;
+    if (!Array.isArray(pair) || typeof pair[0]!=='function' || !Array.isArray(pair[1])) return;
+    const [startCycle,deps]=pair;
+    const current=deps[2]?.current;
+    if (current?.activeSkill!=='exploring' || current.currentActivityId==null ||
+        hook.next?.memoizedState?.current!=='exploring-'+current.currentActivityId) return;
+    const source=Function.prototype.toString.call(startCycle);
+    if (source.includes('actionProgressKey') && source.includes('actionProgressMs') &&
+        source.includes('Action watchdog triggered')) return startCycle;
+  }
+
   function connectSkillModifiers(events,crops,getSpeed) {
     const modifiers=typeof events?.getAggregatedModifiers==='function'
       ? events.getAggregatedModifiers : null;
@@ -644,8 +658,6 @@
             }
           });
         } else {
-          // Exploring fixes its duration at the beginning of each survey.
-          // Keep the game's event bonus and let its own duration floor apply.
           Object.defineProperty(speeds,skill,{
             configurable:true,enumerable:true,
             get() {
@@ -706,7 +718,8 @@
         });
       } catch {}
     }
-    function upgradeMountedModifiers() {
+    function upgradeMountedModifiers(findSurvey=false) {
+      let survey;
       try {
         const root=document.getElementById('root');
         if (!root) return;
@@ -726,6 +739,7 @@
           let prev1=null, prev2=null, steps=0;
           while (hook && typeof hook==='object' && steps++<1200) {
             const state=hook.memoizedState;
+            if (findSurvey && !survey) survey=mountedSurveyCycle(hook);
             if (isModifiers(state)) applySpeedGetters(state);
             else if (Array.isArray(state) && isModifiers(state[0])) applySpeedGetters(state[0]);
             else if (state && typeof state==='object' && isModifiers(state.current)) {
@@ -743,6 +757,7 @@
           if (fiber.sibling) stack.push(fiber.sibling);
           if (fiber.child) stack.push(fiber.child);
         }
+        return survey;
       } catch {}
     }
     onUpgradeMounted=upgradeMountedModifiers;
@@ -772,21 +787,29 @@
 
   // Match the live main bundle, but require verified exports before acceleration.
   const build = {
-    version:'2.169.0', events:'e4', crops:'cl', duration:'ex'
+    version:'2.170.0', events:'e4', crops:'cl', duration:'ex'
   };
   // The game's conflict review is a separate overlay in 2.168.0.
   const recoverySelector='div.fixed.inset-0[class~="z-[420]"]';
   // Yield on game dialogs, pause/update alertdialogs and conflict recovery.
   const modalSelector='[role="dialog"][aria-modal="true"],[role="alertdialog"][aria-modal="true"],'+recoverySelector;
-  let speed=1, modal=false, skillsReady=false, hookFailed=false, refsUpgraded=false, setRare=null, setCombat=null, entryScript=null;
+  let speed=1, modal=false, skillsReady=false, hookFailed=false, setRare=null, setCombat=null, entryScript=null;
+  let appliedSpeed=1;
   let onHookChange=()=>{}, onUpgradeMounted=()=>{};
   const rate=()=>modal ? 1 : speed;
-  function syncRare() {
-    const active=document.hidden ? 1 : rate();
+  function syncSpeed(next=speed) {
+    const active=document.hidden || modal ? 1 : next;
+    // A survey snapshots its interval at start, including when a dialog
+    // opens or the tab is hidden. Re-arm it once on returning to fast mode.
+    // startCycle cancels the old timer and applies the game's own 100ms floor.
+    const startCycle=skillsReady && active>1 && appliedSpeed===1 ? onUpgradeMounted(true) : null;
+    speed=next;
+    appliedSpeed=skillsReady ? active : 1;
     if (setRare) setRare(rareFactor(active));
     if (setCombat) setCombat(active);
     document.documentElement.classList.toggle('ds-quiet-feed',active>1);
     syncFeedNoise(active>1);
+    if (startCycle) startCycle();
   }
   function isQuietToastText(text) {
     return /^\s*(?:action failed|(?:starfall strike|bonus shot|double shot|first shot|max hit|double cast)!?)(?:\s*[×x]\s*\d+)?\s*$/i.test(text) ||
@@ -829,10 +852,11 @@
       if (typeof duration!=='function') { hookFailed=true; skillsReady=false; onHookChange(); return; }
       skillsReady=connectSkillModifiers(events,crops,()=>document.hidden ? 1 : rate());
       if (!skillsReady) { hookFailed=true; onHookChange(); return; }
+      if (speed>1) syncSpeed();
       import(new URL('./gamedata-CMsLBquv.js',script.src).href).then(data=>{
         setRare=rareTables(data,module.eu);
         setCombat=combatTables(data);
-        syncRare();
+        syncSpeed();
         onHookChange();
       }).catch(()=>{setRare=null; setCombat=null; onHookChange();});
       onHookChange();
@@ -907,7 +931,7 @@
       const open=!!document.querySelector(modalSelector);
       if (open===modal) return;
       modal=open;
-      syncRare();
+      syncSpeed();
       displayControls();
     }
     const observer=new MutationObserver(records=>{
@@ -943,13 +967,11 @@
     onHookChange=label;
     button.onclick=()=>{
       if (!entryScript || hookFailed) return;
-      if (skillsReady && !refsUpgraded) { refsUpgraded=true; onUpgradeMounted(); }
-      speed=speeds[(speeds.indexOf(speed)+1)%speeds.length];
-      syncRare();
+      syncSpeed(speeds[(speeds.indexOf(speed)+1)%speeds.length]);
       label();
     };
-    document.addEventListener('visibilitychange',syncRare);
-    window.addEventListener('pagehide',()=>{speed=1; syncRare(); label();});
+    document.addEventListener('visibilitychange',()=>syncSpeed());
+    window.addEventListener('pagehide',()=>{syncSpeed(1); label();});
     label();
     document.body.append(button);
   }
@@ -970,7 +992,7 @@
     document.body.append(preview);
     mountTicks(b.style.cssText,[b,preview]);
     function show() {
-      b.textContent = message || 'Edit save · v1.9.37';
+      b.textContent = message || 'Edit save · v1.9.38';
       try {
         if (!message && backupFor(read().save.userId) !== null) { b.remove(); return; }
       } catch {}
