@@ -1,9 +1,9 @@
 // ==UserScript==
 // @name         DragonScape local level 99
 // @namespace    https://github.com/madisparn/dragonscape-gameplay
-// @version      1.9.34
-// @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js?v=1.9.34
-// @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js?v=1.9.34
+// @version      1.9.35
+// @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js?v=1.9.35
+// @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js?v=1.9.35
 // @description  Choose local skill, combat, farming and exploring speed and preview level 99. Add 1 billion gold or raise skills to level 99 in the local browser save after confirmation.
 // @match        https://dragonscapeidle.com/*
 // @run-at       document-start
@@ -920,7 +920,7 @@
     if (!document.getElementById('ds-quiet-feed-style')) {
       const feedStyle=document.createElement('style');
       feedStyle.id='ds-quiet-feed-style';
-      feedStyle.textContent='html.ds-quiet-feed .skill-gain-float{opacity:0!important;visibility:hidden!important}';
+      feedStyle.textContent='html.ds-quiet-feed .skill-gain-float{opacity:0!important;visibility:hidden!important}html.ds-quiet-feed [data-testid="gain-toast"][hidden]{display:none!important}';
       (document.head||document.documentElement).append(feedStyle);
     }
     updateModal();
@@ -959,7 +959,7 @@
     document.body.append(preview);
     mountTicks(b.style.cssText,[b,preview]);
     function show() {
-      b.textContent = message || 'Edit save · v1.9.34';
+      b.textContent = message || 'Edit save · v1.9.35';
       try {
         if (!message && backupFor(read().save.userId) !== null) { b.remove(); return; }
       } catch {}
