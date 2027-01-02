@@ -1,9 +1,9 @@
 // ==UserScript==
 // @name         DragonScape local level 99
 // @namespace    https://github.com/madisparn/dragonscape-gameplay
-// @version      1.9.33
-// @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js?v=1.9.33
-// @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js?v=1.9.33
+// @version      1.9.34
+// @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js?v=1.9.34
+// @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js?v=1.9.34
 // @description  Choose local skill, combat, farming and exploring speed and preview level 99. Add 1 billion gold or raise skills to level 99 in the local browser save after confirmation.
 // @match        https://dragonscapeidle.com/*
 // @run-at       document-start
@@ -502,6 +502,11 @@
   function rareFactor(speed) {
     return speed===100000 ? 1000 : speed===1000 ? 10 : 1;
   }
+  // Keep combat intervals above the browser's ~25-35ms tick/render cycle so
+  // player:monster attack ratios and displayed DPS remain accurate.
+  function combatFactor(speed) {
+    return speed===100000 ? 60 : speed===1000 ? 40 : 1;
+  }
   // Capture the original weights once so repeated speed changes cannot compound.
   function rareTables(data,findBonus) {
     const rows=new Map();
@@ -565,12 +570,13 @@
       else if (item && typeof item.attackSpeed==='number' && item.attackSpeed>0) add(item);
     }
     return factor=>{
+      const scale=combatFactor(factor);
       for (const {obj,hasOwn,base} of entries) {
-        if (factor<=1) {
+        if (scale<=1) {
           if (hasOwn) obj.attackSpeed=base;
           else delete obj.attackSpeed;
         } else {
-          obj.attackSpeed=base/factor;
+          obj.attackSpeed=base/scale;
         }
       }
     };
@@ -661,8 +667,8 @@
       Object.defineProperty(bonuses,'weaponAttackSpeed',{
         configurable:true,enumerable:true,
         get() {
-          const factor=getSpeed();
-          return factor<=1 ? base : base/factor;
+          const scale=combatFactor(getSpeed());
+          return scale<=1 ? base : base/scale;
         }
       });
     }
@@ -953,7 +959,7 @@
     document.body.append(preview);
     mountTicks(b.style.cssText,[b,preview]);
     function show() {
-      b.textContent = message || 'Edit save · v1.9.33';
+      b.textContent = message || 'Edit save · v1.9.34';
       try {
         if (!message && backupFor(read().save.userId) !== null) { b.remove(); return; }
       } catch {}
