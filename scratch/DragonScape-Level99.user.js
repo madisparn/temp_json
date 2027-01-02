@@ -1,9 +1,9 @@
 // ==UserScript==
 // @name         DragonScape local level 99
 // @namespace    https://github.com/madisparn/dragonscape-gameplay
-// @version      1.9.31
-// @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js?v=1.9.31
-// @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js?v=1.9.31
+// @version      1.9.33
+// @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js?v=1.9.33
+// @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js?v=1.9.33
 // @description  Choose local skill, combat, farming and exploring speed and preview level 99. Add 1 billion gold or raise skills to level 99 in the local browser save after confirmation.
 // @match        https://dragonscapeidle.com/*
 // @run-at       document-start
@@ -679,6 +679,18 @@
         });
       } catch {}
     }
+    function wrapStunRef(ref) {
+      if (!ref || typeof ref!=='object' || wrapped.has(ref)) return;
+      wrapped.add(ref);
+      let current=ref.current;
+      try {
+        Object.defineProperty(ref,'current',{
+          configurable:true,enumerable:true,
+          get() { return current; },
+          set(next) { current = getSpeed()>1 && typeof next==='number' && next>1 ? 1 : next; }
+        });
+      } catch {}
+    }
     function upgradeMountedModifiers() {
       try {
         const root=document.getElementById('root');
@@ -696,15 +708,21 @@
           if (isModifiers(fiber.memoizedProps?.aggregatedModifiers))
             applySpeedGetters(fiber.memoizedProps.aggregatedModifiers);
           let hook=fiber.memoizedState;
-          let steps=0;
-          while (hook && typeof hook==='object' && steps++<400) {
+          let prev1=null, prev2=null, steps=0;
+          while (hook && typeof hook==='object' && steps++<1200) {
             const state=hook.memoizedState;
             if (isModifiers(state)) applySpeedGetters(state);
             else if (Array.isArray(state) && isModifiers(state[0])) applySpeedGetters(state[0]);
-            else if (state && typeof state==='object' && isModifiers(state.current)) applySpeedGetters(state.current);
+            else if (state && typeof state==='object' && isModifiers(state.current)) {
+              applySpeedGetters(state.current);
+              if (prev2 && typeof prev2==='object' && prev2.current===0 &&
+                  prev1 && typeof prev1==='object' && isCombatBonuses(prev1.current))
+                wrapStunRef(prev2);
+            }
             else if (isCombatBonuses(state)) applyCombatSpeedGetter(state);
             else if (Array.isArray(state) && isCombatBonuses(state[0])) applyCombatSpeedGetter(state[0]);
             else if (state && typeof state==='object' && isCombatBonuses(state.current)) wrapCombatRef(state);
+            prev2=prev1; prev1=state;
             hook=hook.next;
           }
           if (fiber.sibling) stack.push(fiber.sibling);
@@ -755,9 +773,9 @@
     syncFeedNoise(active>1);
   }
   function isQuietToastText(text) {
-    return /^\s*action failed(?:\s*[×x]\s*\d+)?\s*$/i.test(text) ||
-      /^\s*starfall strike!?(?:\s*[×x]\s*\d+)?\s*$/i.test(text) ||
-      /\+\s*[\d,.\s]+\s+.*\bXP\b/i.test(text);
+    return /^\s*(?:action failed|(?:starfall strike|bonus shot|double shot|first shot|max hit|double cast)!?)(?:\s*[×x]\s*\d+)?\s*$/i.test(text) ||
+      /\+\s*[\d,.\s]+\s+(?:.*\bXP|GP)\b/i.test(text) ||
+      /^\s*(?:killed\s+|auto-?ate\b|consumed\s+|grave's refusal saved\b|auto-(?:buy|bait)\b|(?:ammo|runes|herbs) saved\b|lucky socks saved\b)/i.test(text);
   }
   function syncFeedNoise(quiet=!(document.hidden) && rate()>1) {
     for (const toast of document.querySelectorAll('[data-testid="gain-toast"]')) {
@@ -935,7 +953,7 @@
     document.body.append(preview);
     mountTicks(b.style.cssText,[b,preview]);
     function show() {
-      b.textContent = message || 'Edit save · v1.9.31';
+      b.textContent = message || 'Edit save · v1.9.33';
       try {
         if (!message && backupFor(read().save.userId) !== null) { b.remove(); return; }
       } catch {}
