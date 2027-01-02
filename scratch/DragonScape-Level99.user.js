@@ -1,9 +1,9 @@
 // ==UserScript==
 // @name         DragonScape local level 99
 // @namespace    https://github.com/madisparn/dragonscape-gameplay
-// @version      1.9.30
-// @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js?v=1.9.30
-// @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js?v=1.9.30
+// @version      1.9.31
+// @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js?v=1.9.31
+// @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js?v=1.9.31
 // @description  Choose local skill, combat, farming and exploring speed and preview level 99. Add 1 billion gold or raise skills to level 99 in the local browser save after confirmation.
 // @match        https://dragonscapeidle.com/*
 // @run-at       document-start
@@ -756,6 +756,7 @@
   }
   function isQuietToastText(text) {
     return /^\s*action failed(?:\s*[×x]\s*\d+)?\s*$/i.test(text) ||
+      /^\s*starfall strike!?(?:\s*[×x]\s*\d+)?\s*$/i.test(text) ||
       /\+\s*[\d,.\s]+\s+.*\bXP\b/i.test(text);
   }
   function syncFeedNoise(quiet=!(document.hidden) && rate()>1) {
@@ -934,7 +935,7 @@
     document.body.append(preview);
     mountTicks(b.style.cssText,[b,preview]);
     function show() {
-      b.textContent = message || 'Edit save · v1.9.30';
+      b.textContent = message || 'Edit save · v1.9.31';
       try {
         if (!message && backupFor(read().save.userId) !== null) { b.remove(); return; }
       } catch {}
