@@ -1,9 +1,9 @@
 // ==UserScript==
 // @name         DragonScape local level 99
 // @namespace    https://github.com/madisparn/dragonscape-gameplay
-// @version      1.9.35
-// @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js?v=1.9.35
-// @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js?v=1.9.35
+// @version      1.9.36
+// @downloadURL  https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js?v=1.9.36
+// @updateURL    https://raw.githubusercontent.com/madisparn/temp_json/main/scratch/DragonScape-Level99.user.js?v=1.9.36
 // @description  Choose local skill, combat, farming and exploring speed and preview level 99. Add 1 billion gold or raise skills to level 99 in the local browser save after confirmation.
 // @match        https://dragonscapeidle.com/*
 // @run-at       document-start
@@ -614,6 +614,15 @@
           return extra ? Math.min(1,(originalBonus ?? 0)+extra) : originalBonus;
         }
       });
+      const originalStealth=result.thievingStealthBonus;
+      Object.defineProperty(result,'thievingStealthBonus',{
+        configurable:true,enumerable:true,
+        get() {
+          const speed=getSpeed();
+          const extra=speed===100000 ? 500 : speed===1000 ? 200 : 0;
+          return extra ? (originalStealth ?? 0)+extra : originalStealth;
+        }
+      });
       const speeds=result.skillSpeedMultipliers;
       // Capture event bonuses once, then expose every skill through a getter
       // so a cached modifier object still follows later speed changes.
@@ -959,7 +968,7 @@
     document.body.append(preview);
     mountTicks(b.style.cssText,[b,preview]);
     function show() {
-      b.textContent = message || 'Edit save · v1.9.35';
+      b.textContent = message || 'Edit save · v1.9.36';
       try {
         if (!message && backupFor(read().save.userId) !== null) { b.remove(); return; }
       } catch {}
